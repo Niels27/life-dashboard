@@ -18,6 +18,7 @@ Limits: 25,000 documents per database, 256 KiB per document.
 | `cache/plan`, `cache/cardio`, `cache/daily` | source file | the page, after reading OneDrive |
 | `ticks/<YYYY-MM-DD>` | day | the page (daily minimums checkboxes) |
 | `config/garmin` | (single) | Claude (id of the Garmin sync trigger) |
+| `config/seen` | (single) | the page: `{taskId: ISO time of the newest report read}`, shared between devices |
 
 ## tasks/&lt;taskId&gt;
 
@@ -25,7 +26,8 @@ Limits: 25,000 documents per database, 256 KiB per document.
 {"name": "Market open report", "cron": "53 14 * * 1-5", "tz": "Europe/Amsterdam",
  "scheduleText": "Mon-Fri 14:53", "order": 2, "triggerId": "trig_...",
  "graceMin": 90, "activeSince": "2026-12-17T00:00:00Z",
- "enabled": true, "note": "shown when there are no runs or the task is off"}
+ "enabled": true, "note": "shown when there are no runs or the task is off",
+ "page": {"label": "Social events radar page", "url": "https://claude.ai/artifact/..."}}
 ```
 
 `cron` is a standard 5-field expression evaluated in `tz`; the page uses it

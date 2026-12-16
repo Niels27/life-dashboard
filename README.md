@@ -12,6 +12,8 @@ Private personal dashboard, published as a Claude artifact with its own database
   and next run and a one-line result, a quick daily weigh-in form, and links to
   other Claude pages.
 - **Task detail** (`#task-<id>`): every reported run, with the full report rendered.
+- **Inbox** (`#inbox`) and **Social** (`#social`): the inbox/calendar and social-events reports in the same view, as tabs.
+- **Bell** in the header: failed or missed tasks, unread inbox and social reports, and `attention` items from run records.
 - **Health** (`#health`): weight (daily points plus 7-day average), body fat and
   measurement charts with goal lines, the full history with edit and delete, and
   activity from Garmin (weekly running km, pace per run, resting heart rate,

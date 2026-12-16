@@ -358,7 +358,7 @@ function renderReport(run){
   } else if (body) {
     html = '<pre style="white-space:pre-wrap">' + esc(body) + '</pre>';
   } else {
-    html = '<p style="color:var(--mute)">This run saved no full report.' + (run?.error ? '' : '') + '</p>';
+    html = run ? '<p style="color:var(--mute)">' + (run.status === 'nothing_new' ? 'Nothing new in this run.' : 'This run saved no full report.') + '</p>' : '';
   }
   if (run?.error) html = '<p style="color:var(--red)"><strong>Error:</strong> ' + esc(run.error) + '</p>' + html;
   root.innerHTML = `<style>${REPORT_CSS}</style>` + html;
@@ -376,7 +376,7 @@ function renderTaskDetail(){
   if (!t) { $('#td-title').textContent = S.loaded.tasks ? 'Task not found' : 'Loading'; $('#td-runs').innerHTML = ''; return; }
   const st = taskState(t);
   $('#td-title').textContent = t.name;
-  $('#td-sched').textContent = [t.scheduleText, st.next ? 'next ' + fmtWhen(st.next) : ''].filter(Boolean).join(', ');
+  $('#td-sched').innerHTML = esc([t.scheduleText, st.next ? 'next ' + fmtWhen(st.next) : ''].filter(Boolean).join(', ')) + (t.page && isHttps(t.page.url) ? ` · <a href="${esc(t.page.url)}" target="_blank" rel="noopener noreferrer">${esc(t.page.label || 'Open page')}</a>` : '');
   const runs = st.runs;
   if (!runs.find(r => r.id === S.runId)) S.runId = runs[0]?.id || null;
   $('#td-runs').innerHTML = runs.length ? runs.map(r => {
@@ -394,7 +394,7 @@ function renderTaskDetail(){
     $('#tr-meta').innerHTML = meta.join('');
     renderReport(run);
     const end = run.finishedAt || run.startedAt;
-    if (runs[0] && run.id === runs[0].id && (!seen[t.id] || seen[t.id] < end)) { seen[t.id] = end; store.set('ld.seen', seen); renderTasks(); renderStrip(); }
+    if (runs[0] && run.id === runs[0].id && (!seen[t.id] || seen[t.id] < end)) { markSeen({[t.id]: end}); renderTasks(); renderStrip(); }
   } else { $('#tr-meta').innerHTML = ''; renderReport(null); }
 }
 $('#td-runs').addEventListener('click', e => { const b = e.target.closest('button[data-run]'); if (!b) return; S.runId = b.dataset.run; renderTaskDetail(); });
@@ -988,12 +988,16 @@ $('#edit-meas').addEventListener('click', measDialog);
 /* ---------- routing ---------- */
 function route(){
   const h = location.hash.slice(1) || 'overview';
-  let v = 'overview';
+  let v = 'overview', tab = null, id = null;
   if (h === 'health' || h === 'fitness') v = h;
-  else if (h.startsWith('task-')) { v = 'task'; const id = h.slice(5); if (id !== S.taskId) { S.taskId = id; S.runId = null; } loadTaskHistory(S.taskId); }
+  else if (TAB_TASK[h]) { v = 'task'; tab = h; id = TAB_TASK[h]; }
+  else if (h.startsWith('task-')) { v = 'task'; id = h.slice(5); tab = Object.keys(TAB_TASK).find(k => TAB_TASK[k] === id) || null; }
+  if (id) { if (id !== S.taskId) { S.taskId = id; S.runId = null; } loadTaskHistory(S.taskId); }
   S.view = v;
   for (const s of document.querySelectorAll('.view')) s.hidden = s.id !== 'v-' + v;
-  for (const a of document.querySelectorAll('nav a')) { if (a.dataset.v === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  $('#v-task .back').hidden = !!tab;
+  for (const a of document.querySelectorAll('nav a')) { if (a.dataset.v === (tab || v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  closeBell();
   renderView();
   if (v !== 'overview') window.scrollTo(0, 0);
 }
@@ -1010,7 +1014,65 @@ function renderTodayPlan(){
   const items = (P.schedule || []).find(x => x.day === d)?.items || [];
   el.innerHTML = items.map(it => { const l = itemLine(P, it); return `<li><span class="kind">${esc(l.kind)}</span>${esc(l.text)}</li>`; }).join('') || '<li class="muted small">Nothing planned</li>';
 }
-function renderAll(){ renderStrip(); renderTasks(); renderStats(); renderTodayPlan(); renderLinks(); renderView(); }
+function renderAll(){ renderStrip(); renderTasks(); renderStats(); renderTodayPlan(); renderLinks(); renderView(); renderBell(); }
+
+/* ---------- notifications (bell) ---------- */
+/* Shows what needs attention: failed or missed tasks, unread reports from the inbox and social tasks,
+   and any run record that carries an "attention" list. Read state is shared through db config/seen. */
+const TAB_TASK = {inbox: 'daily-inbox-check', social: 'weekly-social-events-report'};
+const ATTN_TASKS = new Set(Object.values(TAB_TASK));
+const taskHref = id => { const tab = Object.keys(TAB_TASK).find(k => TAB_TASK[k] === id); return '#' + (tab || 'task-' + id); };
+function markSeen(upd){
+  let changed = false;
+  for (const [k, v] of Object.entries(upd)) if (v && (!seen[k] || seen[k] < v)) { seen[k] = v; changed = true; }
+  if (!changed) return;
+  store.set('ld.seen', seen);
+  if (S.db) S.db.doc('config/seen').set({...seen}).catch(() => {});
+}
+function attentionItems(){
+  const out = [];
+  for (const t of S.tasks) {
+    const st = taskState(t), last = st.last, at = last ? Date.parse(last.finishedAt || last.startedAt) : st.prev;
+    if (st.s === 'error' || st.s === 'missed') out.push({level: 'bad', title: t.name + (st.s === 'missed' ? ': run missed' : ': failed'), text: st.s === 'missed' ? st.label : (last?.error || last?.summary || ''), href: taskHref(t.id), at: st.s === 'missed' ? null : at, sortAt: at});
+    if (!last || !st.isNew) continue;
+    const extra = Array.isArray(last.attention) ? last.attention.filter(a => a && typeof a.text === 'string').slice(0, 5) : [];
+    if (extra.length) for (const a of extra) out.push({level: 'warn', title: t.name, text: a.text, href: isHttps(a.url) ? a.url : taskHref(t.id), ext: isHttps(a.url), at});
+    else if (ATTN_TASKS.has(t.id) && (last.status === 'ok' || last.status === 'warning')) out.push({level: 'new', title: t.name, text: last.summary || last.title || 'New report', href: taskHref(t.id), at});
+  }
+  return out.sort((a, b) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1) || (b.sortAt || b.at || 0) - (a.sortAt || a.at || 0));
+}
+function renderBell(){
+  const items = S.loaded.tasks && S.loaded.runs ? attentionItems() : [];
+  const n = $('#bell-n'); n.hidden = !items.length; n.textContent = items.length > 9 ? '9+' : String(items.length);
+  $('#bell').setAttribute('aria-label', items.length ? `Notifications, ${items.length} need attention` : 'Notifications, nothing needs attention');
+  const pop = $('#bell-pop'); if (pop.hidden) return;
+  pop.innerHTML = `<div class="bp-h"><b>Needs attention</b>${items.some(i => i.level !== 'bad') ? '<button type="button" class="linkish" id="bell-read">Mark all read</button>' : ''}</div>`
+    + (items.length ? `<ul>${items.map(i => `<li><a href="${esc(i.href)}"${i.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}><span class="dot ${i.level === 'bad' ? 's-error' : i.level === 'warn' ? 's-warn' : 's-ok'}"></span><span><span class="bt">${esc(i.title)}</span><span class="bs" style="display:block">${esc(i.text)}</span>${i.at ? `<span class="bs">${esc(fmtWhen(i.at))}</span>` : ''}</span></a></li>`).join('')}</ul>` : '<div class="empty">Nothing needs your attention.</div>');
+}
+function closeBell(){ const p = $('#bell-pop'); if (!p.hidden) { p.hidden = true; $('#bell').setAttribute('aria-expanded', 'false'); } }
+$('#bell').addEventListener('click', e => {
+  e.stopPropagation();
+  const p = $('#bell-pop'), open = p.hidden;
+  p.hidden = !open; $('#bell').setAttribute('aria-expanded', String(open));
+  renderBell();
+  if (open) {
+    const r = $('#bell').getBoundingClientRect(), w = p.offsetWidth, vw = document.documentElement.clientWidth;
+    p.style.left = Math.max(12, Math.min(r.right - w, vw - w - 12)) + 'px';
+    p.style.top = (r.bottom + 8) + 'px';
+  }
+});
+$('#bell-pop').addEventListener('click', e => {
+  e.stopPropagation();
+  if (e.target.closest('#bell-read')) {
+    const upd = {}; for (const t of S.tasks) { const l = runsFor(t.id)[0]; if (l) upd[t.id] = l.finishedAt || l.startedAt; }
+    markSeen(upd); renderTasks(); renderStrip(); renderBell(); return;
+  }
+  if (e.target.closest('a')) closeBell();
+});
+document.addEventListener('click', closeBell);
+window.addEventListener('resize', closeBell);
+window.addEventListener('scroll', closeBell, {passive: true});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBell(); });
 window.addEventListener('hashchange', route);
 $('#today').textContent = new Date().toLocaleDateString('en-GB', {weekday:'long', day:'numeric', month:'long'});
 
@@ -1075,6 +1137,11 @@ async function start(){
     const tk = S.ticks[localISO()] || {};
     for (const c of document.querySelectorAll('#fit input[data-tick]')) c.checked = !!tk[c.dataset.tick];
     for (const st of document.querySelectorAll('.tk-stamp')) st.textContent = tickStamp();
+  });
+  sub(db.doc('config/seen'), 'seen', s => {
+    const d = s.exists ? s.data() : {}; let changed = false;
+    for (const [k, v] of Object.entries(d)) if (typeof v === 'string' && (!seen[k] || seen[k] < v)) { seen[k] = v; changed = true; }
+    if (changed) store.set('ld.seen', seen);
   });
   sub(db.doc('config/garmin'), 'cfgGarmin', s => { const d = s.exists ? s.data() : {}; S.garminTrigger = typeof d.triggerId === 'string' && /^trig_[A-Za-z0-9]+$/.test(d.triggerId) ? d.triggerId : null; });
   try { S.mcp = await window.claude.use('mcp'); } catch { S.mcp = null; }

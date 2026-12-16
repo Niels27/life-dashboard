@@ -49,6 +49,7 @@ db_write {
 | `links` | no | Up to 10 `{label, url}`; only `https://` URLs are shown. |
 | `file` | no | OneDrive path of the saved report, for reference. |
 | `error` | no | Error text, shown in red above the report. Use with `status: "error"` or `"warning"`. |
+| `attention` | no | Up to 5 `{text, url?}` items that need the user's attention (for example "DUO payment due 20 Dec"). Each shows in the dashboard's bell until the report is read. Without it, a new `ok` report from the inbox or social task shows its summary there. |
 
 Document id: `<taskId>--` plus the UTC start time as `YYYYMMDDTHHMMZ`, for
 example `runs/market-open-report--20261216T1353Z`. A retry of the same run then

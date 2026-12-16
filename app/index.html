@@ -43,7 +43,23 @@ nav a:hover,.ghost:hover{background:rgba(255,255,255,.10)}
 .ghost{border-color:rgba(255,255,255,.28);font-size:14px}
 .icon-btn{width:44px;height:44px;padding:0;justify-content:center}
 .icon-btn svg{width:22px;height:22px;display:block}
-.ghost[aria-pressed=true]{background:rgba(255,255,255,.16)}
+.ghost[aria-pressed=true],.ghost[aria-expanded=true]{background:rgba(255,255,255,.16)}
+.bell-wrap{position:relative}
+#bell{position:relative}
+.bell-n{position:absolute;top:3px;right:3px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--band)}
+.bell-n[hidden]{display:none}
+.bell-pop{position:fixed;z-index:30;width:min(360px,calc(100vw - 24px));background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.22);padding:6px}
+.bell-pop[hidden]{display:none}
+.bell-pop .bp-h{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 8px;border-bottom:1px solid var(--line)}
+.bell-pop .bp-h b{font-size:15px}
+.bell-pop ul{list-style:none;margin:0;padding:4px 0;max-height:60vh;overflow:auto}
+.bell-pop li a{display:flex;gap:10px;padding:10px 8px;border-radius:8px;color:var(--ink);text-decoration:none}
+.bell-pop li a:hover{background:var(--hover)}
+.bell-pop .dot{margin-top:6px;flex:none}
+.bell-pop .bt{font-weight:600;font-size:14px}
+.bell-pop .bs{font-size:13px;color:var(--mute)}
+.bell-pop .empty{padding:14px 8px;color:var(--mute);font-size:14px}
+.linkish{background:none;border:0;padding:4px 6px;color:var(--blue);font-size:13px;min-height:0;cursor:pointer}
 .strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin-top:16px}
 .chip{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:10px 12px;color:var(--band-ink);text-align:left;width:100%}
 button.chip:hover{background:rgba(255,255,255,.14)}
@@ -125,7 +141,7 @@ details summary{cursor:pointer;padding:8px 0;color:var(--mute);font-size:14px}
 .runs .s{grid-column:2;font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .report-wrap{contain:paint;overflow:auto;border-top:1px solid var(--line);padding-top:12px}
 .meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mute);margin:8px 0 4px}
-.back{display:inline-block;margin-bottom:12px;text-decoration:none}
+.back{display:inline-block;margin-bottom:12px;text-decoration:none}.back[hidden]{display:none}
 
 /* charts */
 .chart{position:relative}
@@ -229,7 +245,13 @@ svg .fo-ring{stroke:var(--obj);stroke-width:2.5}svg .fo-fill{fill:var(--obj)}svg
         <a href="#overview" data-v="overview">Overview</a>
         <a href="#health" data-v="health">Health</a>
         <a href="#fitness" data-v="fitness">Fitness</a>
+        <a href="#inbox" data-v="inbox">Inbox</a>
+        <a href="#social" data-v="social">Social</a>
       </nav>
+      <div class="bell-wrap">
+        <button class="ghost icon-btn" id="bell" type="button" aria-expanded="false" aria-controls="bell-pop" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="bell-n" id="bell-n" hidden></span></button>
+        <div class="bell-pop" id="bell-pop" hidden role="region" aria-label="Notifications"></div>
+      </div>
       <button class="ghost icon-btn" id="sound" aria-pressed="false" type="button" aria-label="Sound off" title="Sound off"></button>
     </div>
     <div class="strip" id="strip" aria-live="polite"><div class="chip"><b>Loading</b><span>Connecting to your data</span></div></div>
