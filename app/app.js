@@ -617,7 +617,7 @@ function renderActivity(){
   const el = $('#g-body');
   for (const c of el.querySelectorAll('.chart')) if (c._ro) c._ro.disconnect();
   $('#g-src').textContent = srcLine('cardio', 'From OneDrive health/logs');
-  const syncBtn = $('#g-sync'); syncBtn.hidden = !S.garminTrigger;
+  const syncBtn = $('#g-sync'); syncBtn.hidden = !S.garminTrigger || !S.mcp;
   if (!S.loaded.garmin) { el.innerHTML = '<div class="empty">Loading</div>'; return; }
   if (!S.acts.length && !S.days.length) {
     el.innerHTML = `<div class="empty">No Garmin data loaded yet. ${S.src.cardio?.err ? 'Reason: ' + esc(S.src.cardio.err) + '.' : 'The page reads it from your OneDrive health folder through the Microsoft 365 connector.'}</div>`;

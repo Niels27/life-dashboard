@@ -11,8 +11,8 @@ running: both use the same script and merge logic (activities by
 | Piece | Where |
 |---|---|
 | Script | `tools/garmin_sync.py` in this repo. Keep it identical to the OneDrive copy. |
-| Environment | "Garmin sync": allows `personal.connectapi.garmin.com`, repo `Niels27/life-dashboard`, env var `GARMIN_PERSONAL_API_KEY` (added by Niels in Settings; nobody else reads it). |
-| Scheduled task | fresh session per run, connector Microsoft 365, prompt below. |
+| Environment | The project's cloud environment (project tasks always run on it; a task cannot pick its own). It needs `personal.connectapi.garmin.com` in Allowed domains and env var `GARMIN_PERSONAL_API_KEY`, both added by Niels in Settings. Every task in the project can then read the key. |
+| Scheduled task | "Garmin sync" `trig_01RqG5NWYvi3cCwztanhffJH`, daily 08:47 and 19:47 Europe/Amsterdam, new thread per run, prompt below (stored prompt is the source of truth). |
 | Dashboard | `config/garmin {triggerId}` in the db; the Health tab's "Sync Garmin now" fires it with Claude Code Remote `fire_trigger`, then re-reads OneDrive every 3 minutes, 3 times. |
 
 API cost per run: 1 token exchange + 4 GET requests. Garmin allows about 100
