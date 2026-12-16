@@ -407,20 +407,51 @@ function buildMeasInputs(){
   $('#q-meas').innerHTML = S.cfg.measurements.map(m => `<label>${esc(m.label)}<input type="number" step="0.1" min="5" max="250" inputmode="decimal" data-k="${esc(m.key)}"></label>`).join('');
 }
 function fillQuick(force){
-  if (dirty && !force) return;
+  if (dirty && !force) { quickState(); return; }
   buildMeasInputs();
   const date = $('#q-date').value || localISO();
   const h = S.health.find(x => x.date === date) || {};
   $('#q-weight').value = h.weight ?? ''; $('#q-fat').value = h.bodyFat ?? ''; $('#q-note').value = h.note ?? '';
   for (const i of document.querySelectorAll('#q-meas input')) i.value = h.m?.[i.dataset.k] ?? '';
   dirty = false;
+  quickState();
+}
+/* Save shows "Saved" (disabled) while the form matches what is stored for that date. */
+let qErr = false;
+const r1 = v => Math.round(v * 10) / 10;
+function quickVals(){
+  const num = v => { if (v === '') return null; const n = Number(v); return isFinite(n) ? r1(n) : null; };
+  const m = {};
+  for (const i of document.querySelectorAll('#q-meas input')) { const v = num(i.value); if (v != null) m[i.dataset.k] = v; }
+  return {w: num($('#q-weight').value), f: num($('#q-fat').value), n: $('#q-note').value.trim(), m};
+}
+function storedVals(h){
+  const m = {};
+  for (const x of S.cfg.measurements) { const v = h?.m?.[x.key]; if (typeof v === 'number' && isFinite(v)) m[x.key] = r1(v); }
+  return {w: typeof h?.weight === 'number' ? r1(h.weight) : null, f: typeof h?.bodyFat === 'number' ? r1(h.bodyFat) : null, n: (h?.note || '').trim(), m};
+}
+const valSig = v => JSON.stringify([v.w, v.f, v.n, Object.keys(v.m).sort().map(k => [k, v.m[k]])]);
+function quickState(){
+  const btn = $('#q-save'), msg = $('#q-msg');
+  const h = S.health.find(x => x.date === $('#q-date').value);
+  const cur = quickVals();
+  const empty = cur.w == null && cur.f == null && !cur.n && !Object.keys(cur.m).length;
+  const same = h ? valSig(cur) === valSig(storedVals(h)) : empty;
+  const saved = !!h && same;
+  btn.textContent = saved ? 'Saved' : 'Save';
+  btn.classList.toggle('saved', saved); btn.classList.toggle('primary', !saved);
+  btn.disabled = same;
+  if (qErr) return;
+  msg.className = 'msg';
+  const at = h?.updatedAt && Date.parse(h.updatedAt);
+  msg.textContent = at ? 'Last saved ' + fmtDay(at) + ', ' + fmtTime(at) + (same ? '' : '. Unsaved changes') : (empty ? '' : 'Not saved yet');
 }
 $('#q-date').value = localISO();
 $('#q-date').addEventListener('change', () => { dirty = false; fillQuick(true); });
-$('#f-quick').addEventListener('input', e => { if (e.target.id !== 'q-date') dirty = true; });
+$('#f-quick').addEventListener('input', e => { if (e.target.id !== 'q-date') dirty = true; qErr = false; quickState(); });
 $('#f-quick').addEventListener('submit', async e => {
   e.preventDefault();
-  const msg = $('#q-msg'); msg.className = 'msg';
+  const msg = $('#q-msg'); msg.className = 'msg'; qErr = true;
   if (!S.db) { msg.className = 'msg err'; msg.textContent = 'Not connected to the database.'; return; }
   if (!S.loaded.health) { msg.className = 'msg err'; msg.textContent = 'Still loading saved entries, try again in a moment.'; return; }
   const date = $('#q-date').value;
@@ -438,9 +469,13 @@ $('#f-quick').addEventListener('submit', async e => {
   for (const i of document.querySelectorAll('#q-meas input')) { const v = num(i.value); if (v != null && isFinite(v)) m[i.dataset.k] = Math.round(v * 10) / 10; }
   if (Object.keys(m).length) data.m = m;
   if (Object.keys(data).length <= 2) { msg.textContent = old ? 'All fields empty. Use Delete in Health history to remove the day.' : 'Nothing to save.'; return; }
-  msg.textContent = 'Saving';
-  try { await S.db.doc('health/' + date).set(data); dirty = false; msg.textContent = 'Saved ' + fmtDay(dayMs(date)); }
-  catch (err) { msg.className = 'msg err'; msg.textContent = 'Could not save: ' + (err?.code === 'quota_exceeded' ? 'database full' : (err?.message || err?.code || 'error')); }
+  msg.textContent = 'Saving'; $('#q-save').disabled = true;
+  try {
+    await S.db.doc('health/' + date).set(data); dirty = false; qErr = false;
+    const i = S.health.findIndex(x => x.date === date); if (i >= 0) S.health[i] = data; else S.health.push(data);
+    quickState();
+  }
+  catch (err) { $('#q-save').disabled = false; msg.className = 'msg err'; msg.textContent = 'Could not save: ' + (err?.code === 'quota_exceeded' ? 'database full' : (err?.message || err?.code || 'error')); }
 });
 
 /* ---------- stats on overview ---------- */
@@ -678,12 +713,24 @@ function itemLine(P, it){
 function exRow(P, item){
   const ex = P.exercises?.[item.ex] || {name: item.ex};
   const alts = Array.isArray(ex.alternatives) ? ex.alternatives : [], cues = Array.isArray(ex.cues) ? ex.cues : [];
-  return `<div class="ex"><button class="fig-box" type="button" data-anim aria-label="Play or pause the drawing">${figThumb(ex.figure) || '<span class="small muted" style="display:block;padding:20px 4px">No drawing</span>'}</button>
-    <div><span class="nm">${esc((item.label ? item.label + '. ' : '') + (ex.name || item.ex))}</span>${ex.muscles ? `<div class="small muted">${esc(ex.muscles)}</div>` : ''}</div>
+  return `<div class="ex"><button class="fig-box" type="button" data-zoom aria-pressed="false" aria-label="Enlarge the drawing">${figThumb(ex.figure) || '<span class="small muted" style="display:block;padding:20px 4px">No drawing</span>'}</button>
+    <div class="ti"><span class="nm">${esc((item.label ? item.label + '. ' : '') + (ex.name || item.ex))}</span>${ex.muscles ? `<div class="small muted">${esc(ex.muscles)}</div>` : ''}</div>
     <div class="sw">${esc(item.sets || '')}<small>${esc(item.weight || '')}</small></div>
     ${item.notes ? `<div class="nt">${esc(item.notes)}</div>` : ''}
-    ${cues.length || alts.length ? `<details><summary>How to do it${alts.length ? ` and ${alts.length} ${alts.length === 1 ? 'alternative' : 'alternatives'}` : ''}</summary>${cues.length ? `<ul>${cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}${alts.length ? `<div class="alts">${alts.map(a => `<div class="alt"><button class="fig-box" type="button" data-anim aria-label="Play or pause the drawing" style="padding:0;border:0;background:none">${figThumb(a.figure, 'fig')}</button><div><b style="font-size:14px">${esc(a.name)}</b><div class="small muted">${esc(a.why || '')}</div></div></div>`).join('')}</div>` : ''}</details>` : ''}
+    ${cues.length || alts.length ? `<details><summary>How to do it${alts.length ? ` and ${alts.length} ${alts.length === 1 ? 'alternative' : 'alternatives'}` : ''}</summary>${cues.length ? `<ul>${cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}${alts.length ? `<div class="alts">${alts.map(a => `<div class="alt">${figOk(a.figure) ? `<button class="fig-box" type="button" data-zoom aria-pressed="false" aria-label="Enlarge the drawing">${figThumb(a.figure, 'fig')}</button>` : ''}<div><b>${esc(a.name)}</b><div class="small muted">${esc(a.why || '')}</div></div></div>`).join('')}</div>` : ''}</details>` : ''}
   </div>`;
+}
+const tickLi = (k, label, sub, tk) => `<li><input type="checkbox" id="tk-${esc(k)}" data-tick="${esc(k)}"${tk[k] ? ' checked' : ''}><label for="tk-${esc(k)}">${esc(label)}${sub ? `<span>${esc(sub)}</span>` : ''}</label></li>`;
+/* "Done today": every strength session in the plan, a run and the sports, so a workout can be logged on any day. */
+function doneItems(P, todayItems){
+  const out = [], plannedSess = new Set(todayItems.filter(i => i.type === 'session').map(i => i.ref));
+  for (const [ref, s] of Object.entries(P.sessions || {})) out.push({key: 'w-' + ref.toLowerCase().replace(/[^a-z0-9]+/g, '-'), label: (s.title || ref) + ' workout', planned: plannedSess.has(ref)});
+  out.push({key: 'a-run', label: 'Run', planned: todayItems.some(i => i.type === 'run')});
+  const sports = new Map([['ice skating', 'Ice skating'], ['bouldering', 'Bouldering']]);
+  const sched = Array.isArray(P.schedule) ? P.schedule : [];
+  for (const d of sched) for (const i of d.items || []) if (i.type === 'sport' && i.text) { const n = String(i.text).replace(/\s+[\d.,]+\s*(h|hr|hours?|min)\b.*$/i, '').trim(); if (n && !sports.has(n.toLowerCase())) sports.set(n.toLowerCase(), n); }
+  for (const [k, n] of sports) out.push({key: 'a-' + k.replace(/[^a-z0-9]+/g, '-'), label: n, planned: todayItems.some(i => i.type === 'sport' && String(i.text || '').toLowerCase().startsWith(k))});
+  return out;
 }
 function renderPlan(){
   const el = $('#fit');
@@ -708,23 +755,27 @@ function renderPlan(){
   const sessions = selItems.filter(i => i.type === 'session' && P.sessions?.[i.ref]);
   const daysUntil = d => Math.round((dayMs(d) - dayMs(localISO())) / DAY);
   el.innerHTML = `<div class="sec-h"><h2>Fitness plan</h2><span class="small muted">${esc(srcLine('plan', `workouts.json version ${P.meta?.version ?? '?'}, ${P.meta?.date ? fmtDay(dayMs(P.meta.date), {day:'numeric', month:'short', year:'numeric'}) : ''}`))}</span><button class="btn" type="button" id="p-refresh">Refresh</button></div>
-  <div class="cols2">
-    <div>
-      <h3 style="margin-bottom:8px">Today, ${esc(DNAMES[today])}</h3>
+  <div class="cols3">
+    <div class="a-plan">
+      <h3 style="margin-bottom:8px">Planned today, ${esc(DNAMES[today])}</h3>
       <ul class="plan-items">${dayItems(today).map(it => { const l = itemLine(P, it); return `<li><span class="kind">${esc(l.kind)}</span><b>${esc(l.text)}</b>${l.sub ? `<div class="small muted">${esc(l.sub)}</div>` : ''}</li>`; }).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
-      <h3 style="margin:20px 0 4px">Daily minimums</h3>
-      <ul class="ticks">${mins.map(m => { const k = slug(m.habit); return `<li><input type="checkbox" id="tk-${esc(k)}" data-tick="${esc(k)}"${tk[k] ? ' checked' : ''}><label for="tk-${esc(k)}">${esc(m.habit)}<span>${esc(m.target || '')}</span></label></li>`; }).join('')}</ul>
     </div>
-    <div>
+    <div class="a-run">
       <h3 style="margin-bottom:8px">Running</h3>
-      <div class="card">
-        <div class="small muted">Goal</div>
-        <div style="font-size:18px;font-weight:600">4 Mijl in ${esc(fm.target || '–')}${fm.race_date ? `, ${esc(fmtDay(dayMs(fm.race_date), {day:'numeric', month:'short', year:'numeric'}))}` : ''}</div>
-        <div class="small muted">Best ${esc(fm.pb || '–')}${fm.pb_date ? ' on ' + esc(fmtDay(dayMs(fm.pb_date), {day:'numeric', month:'short', year:'numeric'})) : ''}${fm.race_date ? `, ${daysUntil(fm.race_date)} days to go` : ''}</div>
+      <div class="card run-card">
+        <div><span class="small muted">Goal</span><b>4 Mijl in ${esc(fm.target || '–')}${fm.race_date ? `, ${esc(fmtDay(dayMs(fm.race_date), {day:'numeric', month:'short', year:'numeric'}))}` : ''}</b><span class="small muted">Best ${esc(fm.pb || '–')}${fm.race_date ? `, ${daysUntil(fm.race_date)} days to go` : ''}</span></div>
+        ${ph ? `<div><span class="small muted">Phase until ${esc(fmtDay(dayMs(ph.end)))}</span><b>${esc(ph.name)}</b><span class="small">Hard: ${esc(ph.quality || '–')}</span><span class="small">Easy: ${esc(ph.easy || '–')}</span></div>` : ''}
+        ${nextTest ? `<div><span class="small muted">Next test run, in ${daysUntil(nextTest.date)} days</span><b>${esc(nextTest.target)} <span class="small muted" style="font-weight:400">(${esc(nextTest.kmh)} km/h)</span></b><span class="small muted">${esc(nextTest.when || '')}</span></div>` : ''}
       </div>
-      ${ph ? `<div class="card" style="margin-top:10px"><div class="small muted">Current phase, ${esc(fmtDay(dayMs(ph.start)))} to ${esc(fmtDay(dayMs(ph.end)))}</div><div style="font-weight:600;font-size:17px">${esc(ph.name)}</div><div style="margin-top:6px"><b>Hard run:</b> ${esc(ph.quality || '')}</div><div><b>Easy run:</b> ${esc(ph.easy || '')}</div></div>` : ''}
-      ${nextTest ? `<div class="card" style="margin-top:10px"><div class="small muted">Next test run, ${esc(nextTest.when || '')}</div><div style="font-weight:600;font-size:17px">${esc(nextTest.target)} <span class="small muted" style="font-weight:400">(${esc(nextTest.kmh)} km/h), in ${daysUntil(nextTest.date)} days</span></div></div>` : ''}
-      <details style="margin-top:6px"><summary>Pace zones</summary><div class="scroll"><table class="stack"><thead><tr><th>Zone</th><th>km/h</th><th>min/km</th><th>HR</th><th>Use</th></tr></thead><tbody>${(P.run_paces || []).map(z => `<tr><td>${esc(z.zone)}</td><td>${esc(z.kmh)}</td><td>${esc(z.pace)}</td><td>${esc(z.hr)}</td><td>${esc(z.use)}</td></tr>`).join('')}</tbody></table></div></details>
+    </div>
+    <div class="a-done">
+      <h3 style="margin-bottom:4px">Done today <span class="stamp tk-stamp">${tickStamp()}</span></h3>
+      <p class="small muted" style="margin:0 0 4px">Tick what you actually did, planned or not.</p>
+      <ul class="ticks">${doneItems(P, dayItems(today)).map(d => tickLi(d.key, d.label, d.planned ? 'planned today' : '', tk)).join('')}</ul>
+    </div>
+    <div class="a-mins">
+      <h3 style="margin-bottom:4px">Daily minimums <span class="stamp tk-stamp">${tickStamp()}</span></h3>
+      <ul class="ticks">${mins.map(m => tickLi(slug(m.habit), m.habit, m.target || '', tk)).join('') || '<li class="muted">None today.</li>'}</ul>
     </div>
   </div>
   <div class="sec-h band-gap"><h2>Week plan</h2></div>
@@ -734,18 +785,46 @@ function renderPlan(){
   ${sessions.map(i => { const s = P.sessions[i.ref]; return `<div style="margin-top:24px"><div class="sec-h" style="margin-bottom:6px"><h3>${esc(s.title)}</h3><span class="small muted">${esc(s.duration || '')}</span></div>${s.warmup ? `<p class="small" style="margin:0 0 8px"><b>Warm-up:</b> ${esc(s.warmup)}</p>` : ''}${(s.items || []).map(it => exRow(P, it)).join('')}${s.after ? `<p class="small muted" style="margin:8px 0 0">${esc(s.after)}</p>` : ''}</div>`; }).join('')}
   ${P.targets_12_weeks?.rows?.length ? `<div class="sec-h band-gap"><h2>Targets by ${esc(P.targets_12_weeks.by || '')}</h2></div><div class="scroll"><table class="stack"><thead><tr><th>Measure</th><th>Baseline</th><th>Target</th></tr></thead><tbody>${P.targets_12_weeks.rows.map(r => `<tr><td>${esc(r.measure)}</td><td>${esc(r.baseline)}</td><td>${esc(r.target)}</td></tr>`).join('')}</tbody></table></div>` : ''}
   <p class="small muted" style="margin-top:28px">Read-only. Plan changes go through your coaching chat and the Claude Code session in the health folder, which edits workouts.json; this tab picks them up on the next refresh.</p>`;
+  watchFigures(el);
+}
+/* Drawings loop while on screen (closed "alternatives" panels and hidden tabs are not on screen). */
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const figIO = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+  if (!window.Figures) return;
+  for (const en of entries) {
+    const zoomed = !!en.target.closest('.zoom');
+    if (en.isIntersecting && (!reduceMotion.matches || zoomed)) window.Figures.animate(en.target); else window.Figures.stop(en.target);
+  }
+}) : null;
+function watchFigures(root){
+  if (!figIO) return;
+  figIO.disconnect();
+  for (const svg of root.querySelectorAll('svg[data-fig]')) figIO.observe(svg);
+}
+function tickStamp(){
+  const at = S.ticks[localISO()]?.updatedAt;
+  return at && !isNaN(Date.parse(at)) ? '(last saved ' + fmtTime(Date.parse(at)) + ')' : '';
 }
 $('#fit').addEventListener('click', e => {
   const d = e.target.closest('button[data-day]'); if (d) { planDay = d.dataset.day; renderPlan(); document.querySelector('#fit .days').scrollIntoView({block: 'nearest'}); return; }
   if (e.target.closest('#p-refresh')) { loadOneDrive(true); return; }
-  const a = e.target.closest('[data-anim]');
-  if (a) { const svg = a.querySelector('svg[data-fig]'); if (!svg || !window.Figures) return; if (svg._playing) { window.Figures.stop(svg); svg._playing = false; } else { window.Figures.animate(svg); svg._playing = true; } }
+  const z = e.target.closest('[data-zoom]');
+  if (z) {
+    const host = z.closest('.alt') || z.closest('.ex'); if (!host) return;
+    const on = host.classList.toggle('zoom');
+    z.setAttribute('aria-pressed', String(on)); z.setAttribute('aria-label', on ? 'Shrink the drawing' : 'Enlarge the drawing');
+    const svg = z.querySelector('svg[data-fig]');
+    if (svg && window.Figures && reduceMotion.matches) { if (on) window.Figures.animate(svg); else window.Figures.stop(svg); }
+  }
 });
 $('#fit').addEventListener('change', async e => {
   const c = e.target.closest('input[data-tick]'); if (!c || !S.db) return;
-  const date = localISO(), cur = {...(S.ticks[date] || {})}; cur[c.dataset.tick] = c.checked;
+  const date = localISO(), prev = S.ticks[date], cur = {...(prev || {})}; cur[c.dataset.tick] = c.checked;
+  cur.date = date; cur.updatedAt = new Date().toISOString();
   S.ticks[date] = cur;
-  try { await S.db.doc('ticks/' + date).set({...cur, date}); } catch { c.checked = !c.checked; }
+  try { await S.db.doc('ticks/' + date).set(cur); }
+  catch { c.checked = !c.checked; S.ticks[date] = prev; }
+  for (const st of document.querySelectorAll('.tk-stamp')) st.textContent = tickStamp();
 });
 
 /* ---------- OneDrive via the Microsoft 365 connector ---------- */
@@ -995,6 +1074,7 @@ async function start(){
     for (const d of s.docs) S.ticks[d.id] = d.data();
     const tk = S.ticks[localISO()] || {};
     for (const c of document.querySelectorAll('#fit input[data-tick]')) c.checked = !!tk[c.dataset.tick];
+    for (const st of document.querySelectorAll('.tk-stamp')) st.textContent = tickStamp();
   });
   sub(db.doc('config/garmin'), 'cfgGarmin', s => { const d = s.exists ? s.data() : {}; S.garminTrigger = typeof d.triggerId === 'string' && /^trig_[A-Za-z0-9]+$/.test(d.triggerId) ? d.triggerId : null; });
   try { S.mcp = await window.claude.use('mcp'); } catch { S.mcp = null; }

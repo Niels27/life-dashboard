@@ -383,11 +383,12 @@
     a: { hip: [118, 103], t: 300, hand: [94, 82], foot: [146, 137], fa: 90 },
     b: { hand: [80, 46] },
   });
+  // Side view on a flat bench (changed for the life dashboard: the original top-down view folded the arms at the top).
   fig("db_fly", {
-    view: "front", props: [{ rect: [48, 66, 92, 18] }], objects: [{ type: "db", at: "both", rel: 0 }],
-    a: { hip: [118, 75], t: 270, hand: [80, 120], foot: [182, 82], eb: -1 },
-    b: { hand: [82, 81] },
-    timing: [1.4, 0.3, 1.6, 0.3],
+    props: [{ bench: [52, 132, 105] }], objects: [{ type: "db", at: "both" }],
+    a: { hip: [115, 100], t: 270, hand: [60, 120], foot: [127, 137], fa: 90, eb: 1 },
+    b: { hand: [80, 59] },
+    timing: [1.4, 0.3, 1.8, 0.3],
   });
   fig("reverse_fly", {
     view: "front", props: [{ rect: [48, 66, 92, 18] }], objects: [{ type: "db", at: "both", rel: 0 }],

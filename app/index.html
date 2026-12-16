@@ -163,19 +163,35 @@ td .btn{min-height:36px;padding:4px 10px;font-size:13px}
 .plan-items>li{padding:12px 0;border-bottom:1px solid var(--line)}
 .plan-items>li:first-child{padding-top:0}
 .kind{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;background:var(--hover);margin-right:8px;vertical-align:2px}
-.ex{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:4px 14px;padding:12px 0;border-top:1px solid var(--line);align-items:start}
-.ex .fig-box{grid-row:span 2;background:var(--panel);border-radius:10px;padding:2px;cursor:pointer;border:0}
-.ex .fig-box svg{width:84px;height:63px;display:block}
+.ex{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto auto 1fr;gap:4px 14px;padding:12px 0;border-top:1px solid var(--line);align-items:start}
+.ex>.ti{grid-column:2;grid-row:1}.ex>.sw{grid-column:3;grid-row:1}.ex>.nt{grid-column:2/4;grid-row:2}.ex>details{grid-column:2/4;grid-row:3}
+.fig-box{display:block;border:0;padding:0;background:none;cursor:zoom-in;transition:width .2s,max-width .2s}
+.fig-box svg{display:block;width:100%;height:auto}
+.zoom>.fig-box{cursor:zoom-out}
+.ex>.fig-box{grid-column:1;grid-row:1/span 3;width:88px;background:var(--panel);border-radius:10px;padding:2px}
+.ex.zoom>.fig-box{width:188px}
+@media(max-width:600px){
+  .ex{grid-template-rows:none}
+  .ex>.fig-box{grid-row:1;width:72px}
+  .ex>.nt,.ex>details{grid-column:1/-1}
+  .ex.zoom>.fig-box{grid-column:1/-1;width:min(100%,300px);justify-self:center}
+  .ex.zoom>.ti{grid-column:1/3;grid-row:2}.ex.zoom>.sw{grid-row:2}.ex.zoom>.nt{grid-row:3}.ex.zoom>details{grid-row:4}
+}
 .ex .nm{font-weight:600}
 .ex .sw{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ex .sw small{display:block;color:var(--mute)}
-.ex .nt{grid-column:2/4;font-size:14px;color:var(--mute)}
-.ex details{grid-column:2/4;font-size:14px}
+.ex .nt{font-size:14px;color:var(--mute)}
+.ex details{font-size:14px}
 .ex details summary{padding:4px 0}
 .ex ul{margin:4px 0 8px;padding-left:18px}
-.alts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:8px;margin-top:6px}
-.alt{display:flex;gap:8px;align-items:center;background:var(--panel);border-radius:8px;padding:6px}
-.alt svg{width:64px;height:48px;flex:none}
+.alts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:10px;margin-top:8px;align-items:start}
+.alt{display:flex;flex-direction:column;gap:6px;background:var(--panel);border-radius:10px;padding:8px 12px 12px;min-width:0}
+.alt>.fig-box{width:100%;max-width:140px;margin:0 auto}
+.alt.zoom>.fig-box{max-width:100%}
+.alt b{font-size:14px;display:block}
+.btn.saved{background:transparent;color:var(--ok);border-color:var(--ok);font-weight:600;cursor:default}
+.btn:disabled{cursor:default}
+h3 .stamp{font-size:13px;font-weight:400;color:var(--mute);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
 .bigfig svg{width:100%;max-width:420px;height:auto;display:block;margin:0 auto}
 .ticks{list-style:none;margin:0;padding:0}
 .ticks li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -184,6 +200,11 @@ td .btn{min-height:36px;padding:4px 10px;font-size:13px}
 .ticks label span{display:block;color:var(--mute);font-size:13px}
 .phase{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
 .cols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
+.cols3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr;grid-template-areas:"plan done mins" "run done mins";gap:28px;align-items:start}
+.a-plan{grid-area:plan}.a-run{grid-area:run}.a-done{grid-area:done}.a-mins{grid-area:mins}
+@media(max-width:1000px){.cols3{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 1fr auto;grid-template-areas:"plan done" "mins done" "run run"}}
+@media(max-width:640px){.cols3{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"plan" "done" "mins" "run"}}
+.run-card{display:grid;gap:12px}.run-card>div{display:grid;gap:1px}.run-card>div+div{border-top:1px solid var(--line);padding-top:10px}.run-card b{font-size:16px}
 @media(max-width:900px){.cols2{grid-template-columns:minmax(0,1fr)}}
 svg .fp,svg .fc,svg .fb,svg .fo,svg .fo-ring{fill:none;stroke-linecap:round;stroke-linejoin:round}
 svg .fp{stroke:var(--prop);stroke-width:2}svg .fp-thick{stroke-width:4}svg .fp-floor{stroke-width:1.5}
@@ -237,7 +258,7 @@ svg .fo-ring{stroke:var(--obj);stroke-width:2.5}svg .fo-fill{fill:var(--obj)}svg
               </div>
               <details id="q-mdet"><summary>Body measurements (cm)</summary><div class="row" id="q-meas"></div></details>
               <label style="margin-top:8px">Note<input type="text" id="q-note" maxlength="300"></label>
-              <div class="actions"><button class="btn primary" type="submit">Save</button><span class="msg" id="q-msg" role="status"></span></div>
+              <div class="actions"><button class="btn primary" type="submit" id="q-save">Save</button><span class="msg" id="q-msg" role="status"></span></div>
             </form>
           </div>
         </div>
