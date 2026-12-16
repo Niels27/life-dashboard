@@ -17,9 +17,9 @@ const store = {
 };
 
 const S = {
-  db: null, tasks: [], runs: [], health: [], goals: [], links: [], garmin: [],
+  db: null, mcp: null, tasks: [], runs: [], health: [], goals: [], links: [], acts: [], days: [], plan: null, ticks: {}, src: {},
   cfg: {measurements: DEFAULT_MEAS, measureEveryDays: 7, dailyWeigh: true},
-  loaded: {}, taskRuns: {}, view: 'overview', taskId: null, runId: null, range: store.get('ld.range', 90)
+  loaded: {}, taskRuns: {}, cache: {}, garminTrigger: null, view: 'overview', taskId: null, runId: null, range: store.get('ld.range', 90)
 };
 const bootAt = Date.now();
 if (!store.get('ld.firstLoad', null)) store.set('ld.firstLoad', new Date().toISOString());
@@ -142,10 +142,14 @@ function tone(kind){
     o.connect(g).connect(ac.destination); o.start(at); o.stop(at + .25);
   }
 }
+const ICON_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+const ICON_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="M16 9l6 6"/><path d="M22 9l-6 6"/></svg>';
 function paintSound(){
   const b = $('#sound');
-  b.setAttribute('aria-pressed', soundOn);
-  b.textContent = !soundOn ? 'Sound off' : (ac && ac.state === 'running' ? 'Sound on' : 'Sound on (click page)');
+  const label = !soundOn ? 'Sound off: click to turn on' : (ac && ac.state === 'running' ? 'Sound on: click to turn off' : 'Sound on, click anywhere on the page to allow it');
+  b.setAttribute('aria-pressed', soundOn); b.setAttribute('aria-label', label); b.title = label;
+  b.innerHTML = soundOn ? ICON_ON : ICON_OFF;
+  b.style.opacity = soundOn && !(ac && ac.state === 'running') ? '.6' : '';
 }
 $('#sound').addEventListener('click', () => { soundOn = !soundOn; store.set('ld.sound', soundOn); if (soundOn) { ensureAudio(); setTimeout(() => { paintSound(); tone('good'); }, 80); } paintSound(); });
 document.addEventListener('pointerdown', () => { if (soundOn && (!ac || ac.state !== 'running')) { ensureAudio(); setTimeout(paintSound, 80); } }, {capture:true});
@@ -178,19 +182,46 @@ function metricInfo(metric){
 }
 const fmtV = (v, dec = 1) => (v == null || !isFinite(v)) ? '–' : v.toLocaleString('en-GB', {minimumFractionDigits:dec, maximumFractionDigits:dec});
 
-/* ---------- garmin helpers ---------- */
+/* ---------- garmin helpers (data: OneDrive logs/cardio.csv and logs/daily.csv, cached in db) ---------- */
 const isRun = a => /run/i.test(a.type || '');
-function allActivities(){ return S.garmin.flatMap(g => Array.isArray(g.activities) ? g.activities : []).filter(a => a && a.date).sort((a,b) => String(a.date).localeCompare(String(b.date))); }
-function allDays(){ return S.garmin.flatMap(g => Array.isArray(g.days) ? g.days : []).filter(d => d && d.date).sort((a,b) => String(a.date).localeCompare(String(b.date))); }
+const allActivities = () => S.acts;
+const allDays = () => S.days;
 function weekStart(ms){ const d = new Date(ms); const w = (d.getDay() + 6) % 7; return new Date(d.getFullYear(), d.getMonth(), d.getDate() - w, 12).getTime(); }
 function weekly(nWeeks){
-  const runs = allActivities().filter(isRun), ws0 = weekStart(Date.now()), out = [];
+  const runs = S.acts.filter(isRun), ws0 = weekStart(Date.now()), out = [];
   for (let i = nWeeks - 1; i >= 0; i--) {
     const ws = new Date(ws0); ws.setDate(ws.getDate() - 7*i); const a = ws.getTime(), b = a + 7*DAY;
-    const rs = runs.filter(r => { const t = dayMs(String(r.date).slice(0,10)); return t >= a && t < b; });
-    out.push({t: a, km: rs.reduce((s, r) => s + (+r.distanceKm || 0), 0), n: rs.length});
+    const rs = runs.filter(r => { const t = dayMs(r.date); return t >= a && t < b; });
+    out.push({t: a, km: rs.reduce((s, r) => s + (r.km || 0), 0), n: rs.length});
   }
   return out;
+}
+function parseCsv(text){
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i+1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i+1] === '\n') i++; row.push(f); f = ''; if (row.some(x => x !== '')) rows.push(row); row = []; }
+    else f += c;
+  }
+  row.push(f); if (row.some(x => x !== '')) rows.push(row);
+  return rows;
+}
+const numOr = v => { const n = parseFloat(v); return isFinite(n) ? n : null; };
+function actsFromRows(cols, rows){
+  const ix = k => cols.indexOf(k);
+  const I = {d: ix('date'), t: ix('time'), a: ix('activity'), km: ix('distance_km'), min: ix('duration_min'), kmh: ix('avg_speed_kmh'), hr: ix('avg_hr'), mx: ix('max_hr'), kc: ix('calories'), n: ix('notes')};
+  return rows.filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r[I.d] || '')).map(r => {
+    const km = numOr(r[I.km]), min = numOr(r[I.min]);
+    return {date: r[I.d], time: r[I.t] || '', type: r[I.a] || '', km, min, kmh: numOr(r[I.kmh]), hr: numOr(r[I.hr]), maxHr: numOr(r[I.mx]), kcal: numOr(r[I.kc]), notes: r[I.n] || '', pace: km && min ? min * 60 / km : null};
+  }).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+}
+function daysFromRows(cols, rows){
+  const ix = k => cols.indexOf(k);
+  const I = {d: ix('date'), st: ix('steps'), hr: ix('resting_hr'), mod: ix('intensity_moderate_min'), vig: ix('intensity_vigorous_min'), sl: ix('sleep_h')};
+  return rows.filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r[I.d] || '')).map(r => ({date: r[I.d], steps: numOr(r[I.st]), restingHr: numOr(r[I.hr]), mod: numOr(r[I.mod]), vig: numOr(r[I.vig]), sleep: numOr(r[I.sl])})).sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /* ---------- goals ---------- */
@@ -198,7 +229,7 @@ function goalEval(g){
   const info = metricInfo(g.metric), target = +g.target;
   if (info.weekly) {
     const wk = weekly(1)[0];
-    if (!S.garmin.length) return {info, cur:null, text:'Waiting for Garmin data', tag:'No data', off:false, prog:0};
+    if (!S.acts.length) return {info, cur:null, text: S.loaded.garmin ? 'No Garmin activities found' : 'Loading Garmin data', tag:'No data', off:false, prog:0};
     const cur = g.metric === 'runsPerWeek' ? wk.n : wk.km;
     const dayIdx = (new Date().getDay() + 6) % 7, daysLeft = 7 - dayIdx;
     const reached = cur >= target;
@@ -472,7 +503,7 @@ function lineChart(el, o){
     const tk = niceTicks(Math.min(...vals), Math.max(...vals), 4);
     const X = t => m.l + (W - m.l - m.r) * (t - x0) / (x1 - x0), Y = v => m.t + (H - m.t - m.b) * (1 - (v - tk.lo) / ((tk.hi - tk.lo) || 1));
     let s = '';
-    for (const v of tk.list) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mute)">${esc(o.fmtTick ? o.fmtTick(v) : fmtV(v, tk.step < 1 ? 1 : 0))}</text>`;
+    for (const v of tk.list) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mute)">${esc(o.fmtTick ? o.fmtTick(v) : fmtV(v, Number.isInteger(tk.step) ? 0 : 1))}</text>`;
     const nx = Math.max(2, Math.min(6, Math.floor((W - m.l - m.r) / 90)));
     for (let i = 0; i <= nx; i++) { const t = x0 + (x1 - x0) * i / nx; s += `<text x="${X(t)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === nx ? 'end' : 'middle'}" font-size="12" fill="var(--mute)">${esc(fmtDay(t, (x1 - x0) > 300*DAY ? {month:'short', year:'2-digit'} : undefined))}</text>`; }
     s += `<line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" stroke="var(--axis)"/>`;
@@ -519,7 +550,7 @@ function barChart(el, o){
     const bw = (W - m.l - m.r) / bars.length, th = Math.min(24, bw - 4);
     const Y = v => m.t + (H - m.t - m.b) * (1 - v / (tk.hi || 1));
     let s = '';
-    for (const v of tk.list) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mute)">${esc(fmtV(v, 0))}</text>`;
+    for (const v of tk.list) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mute)">${esc(fmtV(v, Number.isInteger(tk.step) ? 0 : 1))}</text>`;
     if (o.goal) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(o.goal)}" y2="${Y(o.goal)}" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="6 4"/>`;
     const maxI = bars.reduce((bi, b, i) => b.v > bars[bi].v ? i : bi, 0), every = Math.ceil(bars.length / Math.max(2, Math.floor((W - m.l) / 70)));
     bars.forEach((b, i) => {
@@ -575,36 +606,227 @@ $('#h-table').addEventListener('click', async e => {
   }
 });
 
-/* ---------- fitness view ---------- */
-function fmtPace(sec){ if (!sec || !isFinite(sec)) return '–'; const m = Math.floor(sec / 60), s = Math.round(sec % 60); return `${m}:${pad(s === 60 ? 0 : s)}`; }
-function renderFitness(){
-  const el = $('#fit');
+/* ---------- activity (Garmin) section in the health view ---------- */
+function fmtPace(sec){ if (!sec || !isFinite(sec)) return '–'; let m = Math.floor(sec / 60), s = Math.round(sec % 60); if (s === 60) { m++; s = 0; } return `${m}:${pad(s)}`; }
+function srcLine(key, label){
+  const c = S.src[key] || {};
+  const when = c.readAt ? 'read ' + fmtWhen(Date.parse(c.readAt)) : '';
+  return [label, when, c.err ? c.err : ''].filter(Boolean).join(', ');
+}
+function renderActivity(){
+  const el = $('#g-body');
   for (const c of el.querySelectorAll('.chart')) if (c._ro) c._ro.disconnect();
+  $('#g-src').textContent = srcLine('cardio', 'From OneDrive health/logs');
+  const syncBtn = $('#g-sync'); syncBtn.hidden = !S.garminTrigger;
   if (!S.loaded.garmin) { el.innerHTML = '<div class="empty">Loading</div>'; return; }
-  if (!S.garmin.length) {
-    el.innerHTML = `<h2>Fitness</h2><div class="empty" style="margin-top:12px"><p style="margin-top:0"><strong>No Garmin data here yet.</strong></p><p>Your Garmin sync currently runs as a Windows task on your PC and writes to local files. Once it also sends its daily summaries to this dashboard, this tab shows weekly running distance, runs per week, pace per run, resting heart rate and your recent activities.</p><p style="margin-bottom:0">Ask Claude in this project to connect the Garmin sync to the dashboard.</p></div>`;
+  if (!S.acts.length && !S.days.length) {
+    el.innerHTML = `<div class="empty">No Garmin data loaded yet. ${S.src.cardio?.err ? 'Reason: ' + esc(S.src.cardio.err) + '.' : 'The page reads it from your OneDrive health folder through the Microsoft 365 connector.'}</div>`;
     return;
   }
-  const wk = weekly(16), runs = allActivities().filter(isRun), days = allDays();
-  const thisW = wk[wk.length - 1], last4 = wk.slice(-5, -1), avg4 = last4.reduce((s, w) => s + w.km, 0) / (last4.length || 1);
-  const r30 = runs.filter(r => dayMs(String(r.date).slice(0,10)) > Date.now() - 30*DAY && r.paceSecPerKm);
-  const p30 = r30.length ? r30.reduce((s, r) => s + r.paceSecPerKm, 0) / r30.length : null;
+  const wk = weekly(16), runs = S.acts.filter(isRun), days = S.days;
+  const thisW = wk[wk.length - 1], prev8 = wk.slice(-9, -1);
+  const avgN = prev8.reduce((s, w) => s + w.n, 0) / (prev8.length || 1), avgKm = prev8.reduce((s, w) => s + w.km, 0) / (prev8.length || 1);
+  const r30 = runs.filter(r => dayMs(r.date) > Date.now() - 30*DAY && r.pace);
+  const p30 = r30.length ? r30.reduce((s, r) => s + r.pace, 0) / r30.length : null;
   const hr = days.filter(d => typeof d.restingHr === 'number');
-  const hr7 = hr.slice(-7), hrAvg = hr7.length ? hr7.reduce((s, d) => s + d.restingHr, 0) / hr7.length : null;
+  const hr7 = hr.filter(d => dayMs(d.date) > Date.now() - 7*DAY), hrAvg = hr7.length ? hr7.reduce((s, d) => s + d.restingHr, 0) / hr7.length : null;
+  const st = days.filter(d => typeof d.steps === 'number' && d.steps > 0 && dayMs(d.date) > Date.now() - 7*DAY), stAvg = st.length ? st.reduce((s, d) => s + d.steps, 0) / st.length : null;
   const tile = (l, v, u, d) => `<div class="card stat"><div class="small muted">${esc(l)}</div><div class="v num">${esc(v)} <small>${esc(u)}</small></div><div class="d">${esc(d)}</div></div>`;
-  el.innerHTML = `<div class="sec-h"><h2>Fitness</h2><span class="small muted">From Garmin, last synced ${esc(S.garmin.map(g => g.updatedAt).filter(Boolean).sort().pop() ? fmtWhen(Date.parse(S.garmin.map(g => g.updatedAt).filter(Boolean).sort().pop())) : 'unknown')}</span></div>
-  <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))">${tile('Runs this week', thisW.n, thisW.n === 1 ? 'run' : 'runs', fmtV(thisW.km) + ' km so far')}${tile('Average per week', fmtV(avg4), 'km', 'previous 4 weeks')}${tile('Average pace', fmtPace(p30), 'min/km', 'runs in the last 30 days')}${tile('Resting heart rate', hrAvg ? fmtV(hrAvg, 0) : '–', 'bpm', '7-day average')}</div>
-  <div class="sec-h" style="margin-top:28px"><h2>Running distance per week</h2></div><div class="chart" id="c-wk"></div>
-  <div class="sec-h" style="margin-top:28px"><h2>Pace per run</h2><span class="small muted">minutes per km, lower is faster</span></div><div class="chart" id="c-pace"></div>
-  <div class="sec-h" style="margin-top:28px"><h2>Resting heart rate</h2></div><div class="chart" id="c-hr"></div>
-  <div class="sec-h" style="margin-top:28px"><h2>Recent runs</h2></div>
-  <div class="scroll"><table class="stack"><thead><tr><th>Date</th><th class="n">Distance</th><th class="n">Time</th><th class="n">Pace</th><th class="n">Avg HR</th></tr></thead><tbody>${runs.slice(-20).reverse().map(r => `<tr><td>${esc(fmtDay(dayMs(String(r.date).slice(0,10)), {weekday:'short', day:'numeric', month:'short'}))}</td><td class="n">${esc(fmtV(+r.distanceKm || 0, 2))} km</td><td class="n">${r.durationMin ? esc(fmtV(+r.durationMin, 0)) + ' min' : ''}</td><td class="n">${esc(fmtPace(r.paceSecPerKm))}</td><td class="n">${r.avgHr ? esc(fmtV(+r.avgHr, 0)) : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  const lastRun = runs[runs.length - 1];
+  el.innerHTML = `<div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))">
+    ${tile('Runs this week', thisW.n, thisW.n === 1 ? 'run' : 'runs', `${fmtV(thisW.km)} km. Last 8 weeks: ${fmtV(avgN)} runs, ${fmtV(avgKm)} km a week`)}
+    ${tile('Average pace', fmtPace(p30), 'min/km', r30.length ? `${r30.length} ${r30.length === 1 ? 'run' : 'runs'} in the last 30 days` : 'no runs in the last 30 days')}
+    ${tile('Last run', lastRun ? fmtV(lastRun.km, 1) : '–', 'km', lastRun ? `${fmtDay(dayMs(lastRun.date), {weekday:'short', day:'numeric', month:'short'})}, ${fmtPace(lastRun.pace)} min/km${lastRun.hr ? ', HR ' + fmtV(lastRun.hr, 0) : ''}` : '')}
+    ${tile('Resting heart rate', hrAvg ? fmtV(hrAvg, 0) : '–', 'bpm', '7-day average, reads high (see note)')}
+    ${tile('Steps', stAvg ? Math.round(stAvg).toLocaleString('en-GB') : '–', 'a day', '7-day average from the watch')}
+  </div>
+  <p class="small muted" style="margin:10px 0 0">The watch is worn for activities and on work days only, so steps are undercounted by roughly 2,000 a day, daytime resting heart rate reads high and sleep is mostly missing.</p>
+  <div class="cols2" style="margin-top:28px">
+    <div><div class="sec-h"><h3>Running distance per week</h3></div><div class="chart" id="c-wk"></div></div>
+    <div><div class="sec-h"><h3>Pace per run</h3><span class="small muted">min/km, lower is faster</span></div><div class="chart" id="c-pace"></div></div>
+  </div>
+  <div class="cols2" style="margin-top:28px">
+    <div><div class="sec-h"><h3>Resting heart rate</h3></div><div class="chart" id="c-hr"></div></div>
+    <div><div class="sec-h"><h3>Recent activities</h3></div>
+    <div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Activity</th><th class="n">Distance</th><th class="n">Time</th><th class="n">Pace or speed</th><th class="n">Avg HR</th></tr></thead><tbody>${S.acts.slice(-12).reverse().map(a => `<tr><td>${esc(fmtDay(dayMs(a.date), {weekday:'short', day:'numeric', month:'short'}))}</td><td>${esc(a.type)}</td><td class="n">${a.km != null ? esc(fmtV(a.km, 1)) + ' km' : ''}</td><td class="n">${a.min != null ? esc(fmtV(a.min, 0)) + ' min' : ''}</td><td class="n">${isRun(a) ? esc(fmtPace(a.pace)) + ' /km' : a.kmh ? esc(fmtV(a.kmh, 1)) + ' km/h' : ''}</td><td class="n">${a.hr ? esc(fmtV(a.hr, 0)) : ''}</td></tr>`).join('')}</tbody></table></div></div>
+  </div>`;
   barChart($('#c-wk'), {bars: wk.map(w => ({v: w.km, label: fmtDay(w.t), tip: `Week of ${fmtDay(w.t)}, ${w.n} ${w.n === 1 ? 'run' : 'runs'}`})), unit: 'km', dec: 1, goal: goalFor('kmPerWeek'), label: 'Running km per week', empty: 'No runs in the last 16 weeks.'});
-  const paceP = runs.filter(r => r.paceSecPerKm).map(r => ({t: dayMs(String(r.date).slice(0,10)), v: r.paceSecPerKm / 60, tip: fmtV(+r.distanceKm || 0, 2) + ' km'}));
-  lineChart($('#c-pace'), {points: paceP, unit: 'min/km', dec: 2, fmtTick: v => fmtPace(v * 60), from: paceP.length ? Math.max(Date.now() - 180*DAY, paceP[0].t - 3*DAY) : null, to: Date.now(), h: 200, label: 'Pace per run', empty: 'No runs with pace data.'});
-  const hrP = hr.map(d => ({t: dayMs(String(d.date).slice(0,10)), v: d.restingHr}));
-  lineChart($('#c-hr'), {points: hrP, unit: 'bpm', dec: 0, from: hrP.length ? Math.max(Date.now() - 90*DAY, hrP[0].t - 3*DAY) : null, to: Date.now(), h: 180, label: 'Resting heart rate', empty: 'No resting heart rate data.'});
+  const paceP = runs.filter(r => r.pace && dayMs(r.date) > Date.now() - 365*DAY).map(r => ({t: dayMs(r.date), v: r.pace / 60, tip: fmtV(r.km || 0, 1) + ' km' + (r.hr ? ', HR ' + fmtV(r.hr, 0) : '')}));
+  lineChart($('#c-pace'), {points: paceP, unit: 'min/km', dec: 2, fmtTick: v => fmtPace(v * 60), from: paceP.length ? Math.max(Date.now() - 180*DAY, paceP[0].t - 3*DAY) : null, to: Date.now(), h: 200, label: 'Pace per run', empty: 'No runs with pace data in the last year.'});
+  const hrP = hr.filter(d => dayMs(d.date) > Date.now() - 120*DAY).map(d => ({t: dayMs(d.date), v: d.restingHr}));
+  lineChart($('#c-hr'), {points: hrP, unit: 'bpm', dec: 0, from: hrP.length ? Math.max(Date.now() - 90*DAY, hrP[0].t - 3*DAY) : null, to: Date.now(), h: 200, label: 'Resting heart rate', empty: 'No resting heart rate data in the last 4 months.'});
 }
+$('#g-refresh').addEventListener('click', () => loadOneDrive(true));
+
+/* ---------- fitness plan view (OneDrive health/workouts.json) ---------- */
+const DKEYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const DNAMES = {Mon:'Monday', Tue:'Tuesday', Wed:'Wednesday', Thu:'Thursday', Fri:'Friday', Sat:'Saturday', Sun:'Sunday'};
+let planDay = null;
+const figOk = k => !!(window.Figures && k && window.Figures.keys().includes(k));
+const figThumb = (k, cls) => figOk(k) ? window.Figures.thumb(k, cls || 'fig') : '';
+function curPhase(P){
+  const ph = Array.isArray(P.run_phases) ? P.run_phases : []; const t = localISO();
+  return ph.find(p => p.start <= t && t <= p.end) || (ph.length && t < ph[0].start ? ph[0] : ph[ph.length - 1]) || null;
+}
+function itemLine(P, it){
+  const ph = curPhase(P);
+  if (it.type === 'session') { const s = P.sessions?.[it.ref]; return {kind: 'Strength', text: s ? s.title : it.ref, sub: [s?.duration, it.time].filter(Boolean).join(', '), ref: it.ref}; }
+  if (it.type === 'run') return {kind: it.kind === 'quality' ? 'Run, hard' : 'Run, easy', text: ph ? (it.kind === 'quality' ? ph.quality : ph.easy) : 'Run', sub: (it.kind === 'quality' ? '1 km easy warm-up and cool-down. ' : '') + (ph ? 'Phase ' + ph.name : '')};
+  if (it.type === 'sport') return {kind: 'Sport', text: it.text, sub: it.time || ''};
+  return {kind: 'Rest', text: it.text || 'Rest', sub: ''};
+}
+function exRow(P, item){
+  const ex = P.exercises?.[item.ex] || {name: item.ex};
+  const alts = Array.isArray(ex.alternatives) ? ex.alternatives : [], cues = Array.isArray(ex.cues) ? ex.cues : [];
+  return `<div class="ex"><button class="fig-box" type="button" data-anim aria-label="Play or pause the drawing">${figThumb(ex.figure) || '<span class="small muted" style="display:block;padding:20px 4px">No drawing</span>'}</button>
+    <div><span class="nm">${esc((item.label ? item.label + '. ' : '') + (ex.name || item.ex))}</span>${ex.muscles ? `<div class="small muted">${esc(ex.muscles)}</div>` : ''}</div>
+    <div class="sw">${esc(item.sets || '')}<small>${esc(item.weight || '')}</small></div>
+    ${item.notes ? `<div class="nt">${esc(item.notes)}</div>` : ''}
+    ${cues.length || alts.length ? `<details><summary>How to do it${alts.length ? ` and ${alts.length} ${alts.length === 1 ? 'alternative' : 'alternatives'}` : ''}</summary>${cues.length ? `<ul>${cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}${alts.length ? `<div class="alts">${alts.map(a => `<div class="alt"><button class="fig-box" type="button" data-anim aria-label="Play or pause the drawing" style="padding:0;border:0;background:none">${figThumb(a.figure, 'fig')}</button><div><b style="font-size:14px">${esc(a.name)}</b><div class="small muted">${esc(a.why || '')}</div></div></div>`).join('')}</div>` : ''}</details>` : ''}
+  </div>`;
+}
+function renderPlan(){
+  const el = $('#fit');
+  const P = S.plan;
+  const key = [S.cache.plan?.sig || (P ? JSON.stringify(P).length : 0), planDay, S.src.plan?.readAt, S.src.plan?.err, S.loaded.plan, localISO()].join('|');
+  if (el._key === key && el.childElementCount) return;
+  el._key = key;
+  if (!P) {
+    el.innerHTML = `<h2>Fitness plan</h2><div class="empty" style="margin-top:14px">${S.loaded.plan ? (S.src.plan?.err ? 'The plan could not be read: ' + esc(S.src.plan.err) + '.' : 'The plan has not been read yet.') + ' The page reads workouts.json from your OneDrive health folder through the Microsoft 365 connector.' : 'Loading the plan'}</div>`;
+    return;
+  }
+  const today = DKEYS[new Date().getDay()];
+  if (!planDay) planDay = today;
+  const sched = Array.isArray(P.schedule) ? P.schedule : [];
+  const dayItems = d => (sched.find(x => x.day === d)?.items) || [];
+  const ph = curPhase(P), g = P.goals || {}, fm = g.four_mijl || {};
+  const nextTest = (P.test_runs || []).find(t => t.date >= localISO());
+  const mins = (P.daily_minimums || []).filter(m => !Array.isArray(m.days) || m.days.includes(today));
+  const tk = S.ticks[localISO()] || {};
+  const slug = h => String(h).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const selItems = dayItems(planDay);
+  const sessions = selItems.filter(i => i.type === 'session' && P.sessions?.[i.ref]);
+  const daysUntil = d => Math.round((dayMs(d) - dayMs(localISO())) / DAY);
+  el.innerHTML = `<div class="sec-h"><h2>Fitness plan</h2><span class="small muted">${esc(srcLine('plan', `workouts.json version ${P.meta?.version ?? '?'}, ${P.meta?.date ? fmtDay(dayMs(P.meta.date), {day:'numeric', month:'short', year:'numeric'}) : ''}`))}</span><button class="btn" type="button" id="p-refresh">Refresh</button></div>
+  <div class="cols2">
+    <div>
+      <h3 style="margin-bottom:8px">Today, ${esc(DNAMES[today])}</h3>
+      <ul class="plan-items">${dayItems(today).map(it => { const l = itemLine(P, it); return `<li><span class="kind">${esc(l.kind)}</span><b>${esc(l.text)}</b>${l.sub ? `<div class="small muted">${esc(l.sub)}</div>` : ''}</li>`; }).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
+      <h3 style="margin:20px 0 4px">Daily minimums</h3>
+      <ul class="ticks">${mins.map(m => { const k = slug(m.habit); return `<li><input type="checkbox" id="tk-${esc(k)}" data-tick="${esc(k)}"${tk[k] ? ' checked' : ''}><label for="tk-${esc(k)}">${esc(m.habit)}<span>${esc(m.target || '')}</span></label></li>`; }).join('')}</ul>
+    </div>
+    <div>
+      <h3 style="margin-bottom:8px">Running</h3>
+      <div class="card">
+        <div class="small muted">Goal</div>
+        <div style="font-size:18px;font-weight:600">4 Mijl in ${esc(fm.target || '–')}${fm.race_date ? `, ${esc(fmtDay(dayMs(fm.race_date), {day:'numeric', month:'short', year:'numeric'}))}` : ''}</div>
+        <div class="small muted">Best ${esc(fm.pb || '–')}${fm.pb_date ? ' on ' + esc(fmtDay(dayMs(fm.pb_date), {day:'numeric', month:'short', year:'numeric'})) : ''}${fm.race_date ? `, ${daysUntil(fm.race_date)} days to go` : ''}</div>
+      </div>
+      ${ph ? `<div class="card" style="margin-top:10px"><div class="small muted">Current phase, ${esc(fmtDay(dayMs(ph.start)))} to ${esc(fmtDay(dayMs(ph.end)))}</div><div style="font-weight:600;font-size:17px">${esc(ph.name)}</div><div style="margin-top:6px"><b>Hard run:</b> ${esc(ph.quality || '')}</div><div><b>Easy run:</b> ${esc(ph.easy || '')}</div></div>` : ''}
+      ${nextTest ? `<div class="card" style="margin-top:10px"><div class="small muted">Next test run, ${esc(nextTest.when || '')}</div><div style="font-weight:600;font-size:17px">${esc(nextTest.target)} <span class="small muted" style="font-weight:400">(${esc(nextTest.kmh)} km/h), in ${daysUntil(nextTest.date)} days</span></div></div>` : ''}
+      <details style="margin-top:6px"><summary>Pace zones</summary><div class="scroll"><table class="stack"><thead><tr><th>Zone</th><th>km/h</th><th>min/km</th><th>HR</th><th>Use</th></tr></thead><tbody>${(P.run_paces || []).map(z => `<tr><td>${esc(z.zone)}</td><td>${esc(z.kmh)}</td><td>${esc(z.pace)}</td><td>${esc(z.hr)}</td><td>${esc(z.use)}</td></tr>`).join('')}</tbody></table></div></details>
+    </div>
+  </div>
+  <div class="sec-h band-gap"><h2>Week plan</h2></div>
+  <div class="days" role="group" aria-label="Day">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => `<button type="button" data-day="${d}" aria-pressed="${d === planDay}" class="${d === today ? 'today' : ''}"><b>${esc(d)}${d === today ? ', today' : ''}</b>${esc(dayItems(d).map(i => itemLine(P, i).kind === 'Strength' ? (P.sessions?.[i.ref]?.title || i.ref).split(' ')[0] : itemLine(P, i).kind).join(', '))}</button>`).join('')}</div>
+  <h3 style="margin-bottom:8px">${esc(DNAMES[planDay])}</h3>
+  <ul class="plan-items">${selItems.map(it => { const l = itemLine(P, it); return `<li><span class="kind">${esc(l.kind)}</span><b>${esc(l.text)}</b>${l.sub ? `<div class="small muted">${esc(l.sub)}</div>` : ''}</li>`; }).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
+  ${sessions.map(i => { const s = P.sessions[i.ref]; return `<div style="margin-top:24px"><div class="sec-h" style="margin-bottom:6px"><h3>${esc(s.title)}</h3><span class="small muted">${esc(s.duration || '')}</span></div>${s.warmup ? `<p class="small" style="margin:0 0 8px"><b>Warm-up:</b> ${esc(s.warmup)}</p>` : ''}${(s.items || []).map(it => exRow(P, it)).join('')}${s.after ? `<p class="small muted" style="margin:8px 0 0">${esc(s.after)}</p>` : ''}</div>`; }).join('')}
+  ${P.targets_12_weeks?.rows?.length ? `<div class="sec-h band-gap"><h2>Targets by ${esc(P.targets_12_weeks.by || '')}</h2></div><div class="scroll"><table class="stack"><thead><tr><th>Measure</th><th>Baseline</th><th>Target</th></tr></thead><tbody>${P.targets_12_weeks.rows.map(r => `<tr><td>${esc(r.measure)}</td><td>${esc(r.baseline)}</td><td>${esc(r.target)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  <p class="small muted" style="margin-top:28px">Read-only. Plan changes go through your coaching chat and the Claude Code session in the health folder, which edits workouts.json; this tab picks them up on the next refresh.</p>`;
+}
+$('#fit').addEventListener('click', e => {
+  const d = e.target.closest('button[data-day]'); if (d) { planDay = d.dataset.day; renderPlan(); document.querySelector('#fit .days').scrollIntoView({block: 'nearest'}); return; }
+  if (e.target.closest('#p-refresh')) { loadOneDrive(true); return; }
+  const a = e.target.closest('[data-anim]');
+  if (a) { const svg = a.querySelector('svg[data-fig]'); if (!svg || !window.Figures) return; if (svg._playing) { window.Figures.stop(svg); svg._playing = false; } else { window.Figures.animate(svg); svg._playing = true; } }
+});
+$('#fit').addEventListener('change', async e => {
+  const c = e.target.closest('input[data-tick]'); if (!c || !S.db) return;
+  const date = localISO(), cur = {...(S.ticks[date] || {})}; cur[c.dataset.tick] = c.checked;
+  S.ticks[date] = cur;
+  try { await S.db.doc('ticks/' + date).set({...cur, date}); } catch { c.checked = !c.checked; }
+});
+
+/* ---------- OneDrive via the Microsoft 365 connector ---------- */
+const OD_ROOT = 'file:///17DCB4DD624545F0/Documenten/health/';
+const OD_FILES = {plan: 'workouts.json', cardio: 'logs/cardio.csv', daily: 'logs/daily.csv'};
+const MS = 'Microsoft 365';
+function hashStr(t){ let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + ':' + t.length; }
+function mcpErrText(e){
+  const c = e?.code;
+  if (c === 'needs_reauth') return 'Microsoft 365 needs to be reconnected in claude.ai Settings, Connectors';
+  if (c === 'server_not_connected') return 'Microsoft 365 is not connected in claude.ai Settings, Connectors';
+  if (c === 'not_in_manifest' || c === 'approval_required' || c === 'consent_required') return 'OneDrive access was not allowed for this page';
+  if (c === 'held_export') return e.message || 'Connectors are not available on this page';
+  if (c === 'server_unavailable') return 'OneDrive did not answer, try Refresh later';
+  return 'Could not read OneDrive (' + (c || 'error') + ')';
+}
+async function readOd(rel){
+  let page = 1, out = '';
+  for (let guard = 0; guard < 10; guard++) {
+    const input = {uri: OD_ROOT + rel}; if (page > 1) input.startPage = page;
+    const r = await S.mcp.callTool(MS, 'read_resource', input, {cache: false});
+    let t = (r.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
+    const m = t.match(/\n?\[(?:page|truncated)[^\]]*startPage=(\d+)[^\]]*\]\s*$/);
+    t = t.replace(/\n?\[(?:page|truncated)[^\]]*\]\s*$/, '');
+    if (page > 1) t = t.slice(t.indexOf('\n') + 1);
+    out += (out && !out.endsWith('\n') ? '\n' : '') + t;
+    if (!m) break; page = +m[1];
+  }
+  return out;
+}
+let odBusy = false;
+async function loadOneDrive(manual){
+  if (!S.mcp) { for (const k of Object.keys(OD_FILES)) S.src[k] = {...(S.src[k] || {}), err: 'connectors are not available in this view'}; S.loaded.garmin = true; S.loaded.plan = true; renderAll(); return; }
+  if (odBusy) return; odBusy = true;
+  for (const b of document.querySelectorAll('#g-refresh,#p-refresh')) { b.disabled = true; b.textContent = 'Reading'; }
+  for (const [key, rel] of Object.entries(OD_FILES)) {
+    try {
+      const text = await readOd(rel);
+      let data;
+      if (key === 'plan') { data = JSON.parse(text); if (!data || typeof data !== 'object' || !data.schedule) throw {code: 'parse', message: 'workouts.json has an unexpected shape'}; }
+      else { const rows = parseCsv(text); if (!rows.length) throw {code: 'parse'}; data = {cols: rows[0], rows: rows.slice(1)}; }
+      for (let w = 0; w < 25 && S.db && !S.loaded.cache; w++) await new Promise(r => setTimeout(r, 200));
+      const sig = hashStr(text), readAt = new Date().toISOString(), old = S.cache[key];
+      applySource(key, data, readAt);
+      S.src[key] = {readAt};
+      if (S.db && S.loaded.cache && (!old || old.sig !== sig)) {
+        try { await S.db.doc('cache/' + key).set(key === 'plan' ? {sig, readAt, plan: data} : {sig, readAt, cols: data.cols, rows: data.rows}); } catch {}
+      } else if (S.db && S.loaded.cache && old && manual) {
+        try { await S.db.doc('cache/' + key).update({readAt}); } catch {}
+      }
+    } catch (e) {
+      S.src[key] = {...(S.src[key] || {}), err: e?.code === 'parse' ? 'the file could not be parsed' : mcpErrText(e)};
+    }
+  }
+  odBusy = false;
+  for (const b of document.querySelectorAll('#g-refresh,#p-refresh')) { b.disabled = false; b.textContent = 'Refresh'; }
+  S.loaded.garmin = true; S.loaded.plan = true;
+  renderAll();
+}
+function applySource(key, data, readAt){
+  if (key === 'plan') S.plan = data;
+  else if (key === 'cardio') S.acts = actsFromRows(data.cols, data.rows);
+  else if (key === 'daily') S.days = daysFromRows(data.cols, data.rows);
+  if (readAt && !S.src[key]?.readAt) S.src[key] = {...(S.src[key] || {}), readAt};
+}
+
+/* ---------- Garmin sync button (fires the cloud sync task) ---------- */
+$('#g-sync').addEventListener('click', async () => {
+  const b = $('#g-sync');
+  if (!S.mcp || !S.garminTrigger) return;
+  b.disabled = true; b.textContent = 'Starting';
+  try {
+    await S.mcp.callTool('Claude Code Remote', 'fire_trigger', {trigger_id: S.garminTrigger});
+    b.textContent = 'Sync started';
+    $('#g-src').textContent = 'Garmin sync started. New data shows here after it finishes, usually within a few minutes.';
+    let n = 0; const t = setInterval(() => { n++; loadOneDrive(false); if (n >= 3) { clearInterval(t); b.disabled = false; b.textContent = 'Sync Garmin now'; } }, 180000);
+  } catch (e) {
+    b.disabled = false; b.textContent = 'Sync Garmin now';
+    $('#g-src').textContent = e?.code === 'not_in_manifest' || e?.code === 'approval_required' ? 'Starting the sync was not allowed for this page.' : e?.code === 'blocked_by_policy' ? 'Starting tasks is not available from this page.' : 'Could not start the sync (' + (e?.code || 'error') + ').';
+  }
+});
 
 /* ---------- dialogs ---------- */
 function openDialog(html, bind){ const ov = $('#ov'); $('#dlg').innerHTML = html; ov.hidden = false; bind($('#dlg')); $('#dlg').querySelector('input,select,button')?.focus(); }
@@ -698,10 +920,18 @@ function route(){
 }
 function renderView(){
   if (S.view === 'task') renderTaskDetail();
-  else if (S.view === 'health') renderHealth();
-  else if (S.view === 'fitness') renderFitness();
+  else if (S.view === 'health') { renderHealth(); renderActivity(); }
+  else if (S.view === 'fitness') renderPlan();
 }
-function renderAll(){ renderStrip(); renderTasks(); renderStats(); renderLinks(); renderView(); }
+function renderTodayPlan(){
+  const el = $('#today-plan'); if (!el) return;
+  const P = S.plan;
+  if (!P) { el.innerHTML = `<li class="muted small">${S.loaded.plan ? 'Plan not available' : 'Loading'}</li>`; return; }
+  const d = DKEYS[new Date().getDay()];
+  const items = (P.schedule || []).find(x => x.day === d)?.items || [];
+  el.innerHTML = items.map(it => { const l = itemLine(P, it); return `<li><span class="kind">${esc(l.kind)}</span>${esc(l.text)}</li>`; }).join('') || '<li class="muted small">Nothing planned</li>';
+}
+function renderAll(){ renderStrip(); renderTasks(); renderStats(); renderTodayPlan(); renderLinks(); renderView(); }
 window.addEventListener('hashchange', route);
 $('#today').textContent = new Date().toLocaleDateString('en-GB', {weekday:'long', day:'numeric', month:'long'});
 
@@ -720,16 +950,20 @@ function sub(ref, key, onData){
     renderAll();
   });
 }
-const pending = new Set(['tasks', 'runs', 'health', 'goals', 'links', 'cfg', 'garmin']);
+const pending = new Set(['tasks', 'runs', 'health', 'goals', 'links', 'cfg', 'cache']);
 let slowTimer = null;
 const docs = snap => snap.docs.map(d => ({id: d.id, ...d.data()}));
 async function start(){
   renderAll(); route();
-  if (!window.claude || typeof window.claude.use !== 'function') { S.loaded.failed = true; banner('This page needs to be opened on claude.ai to load your data.'); renderAll(); return; }
+  if (!window.claude || typeof window.claude.use !== 'function') { S.loaded.failed = true; banner('This page needs to be opened on claude.ai to load your data.'); loadOneDrive(false); return; }
   slowTimer = setTimeout(() => banner('Your data can’t be reached yet. It will appear when the connection comes back.'), 10000);
   let db = null;
   try { db = await window.claude.use('db'); } catch { db = null; }
-  if (!db) { clearTimeout(slowTimer); S.loaded.failed = true; banner('The dashboard database is not available in this view. Open it on claude.ai while signed in.'); renderAll(); return; }
+  if (!db) {
+    clearTimeout(slowTimer); S.loaded.failed = true; banner('The dashboard database is not available in this view. Open it on claude.ai while signed in.'); renderAll();
+    try { S.mcp = await window.claude.use('mcp'); } catch { S.mcp = null; }
+    loadOneDrive(false); return;
+  }
   S.db = db;
   sub(db.collection('tasks'), 'tasks', s => { S.tasks = docs(s); });
   sub(db.collection('runs').orderBy('startedAt', 'desc').limit(500), 'runs', s => {
@@ -748,7 +982,24 @@ async function start(){
     S.cfg = {measurements: Array.isArray(d.measurements) && d.measurements.length ? d.measurements : DEFAULT_MEAS, measureEveryDays: d.measureEveryDays ?? 7, dailyWeigh: d.dailyWeigh !== false};
     fillQuick(false);
   });
-  sub(db.collection('garmin'), 'garmin', s => { S.garmin = docs(s); });
+  sub(db.collection('cache'), 'cache', s => {
+    for (const d of s.docs) {
+      const v = d.data(); S.cache[d.id] = v;
+      if (S.src[d.id]?.readAt && S.src[d.id].readAt >= (v.readAt || '')) continue;
+      if (d.id === 'plan' && v.plan) applySource('plan', v.plan, v.readAt);
+      else if ((d.id === 'cardio' || d.id === 'daily') && Array.isArray(v.cols)) applySource(d.id, {cols: v.cols, rows: v.rows || []}, v.readAt);
+    }
+    if (s.docs.length) { S.loaded.garmin = true; S.loaded.plan = true; }
+  });
+  sub(db.collection('ticks').where('date', '>=', localISO(new Date(Date.now() - 14*DAY))), 'ticks', s => {
+    for (const d of s.docs) S.ticks[d.id] = d.data();
+    const tk = S.ticks[localISO()] || {};
+    for (const c of document.querySelectorAll('#fit input[data-tick]')) c.checked = !!tk[c.dataset.tick];
+  });
+  sub(db.doc('config/garmin'), 'cfgGarmin', s => { const d = s.exists ? s.data() : {}; S.garminTrigger = typeof d.triggerId === 'string' && /^trig_[A-Za-z0-9]+$/.test(d.triggerId) ? d.triggerId : null; });
+  try { S.mcp = await window.claude.use('mcp'); } catch { S.mcp = null; }
+  loadOneDrive(false);
+  setInterval(() => { if (!document.hidden) loadOneDrive(false); }, 30 * 60000);
 }
 setInterval(() => { renderStrip(); renderTasks(); if (S.view === 'task') renderTaskDetail(); }, 60000);
 buildMeasInputs();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Life dashboard</title>
-<meta name="claude:search" content="A personal home dashboard that is kept open all day. It lists scheduled report tasks with their status, last and next run and full reports, has a daily weigh-in form with weight, body fat and body measurement history and charts, a goal tracker across the top, and a fitness tab for running data. Similar to a personal start page or life tracker.">
+<meta name="claude:search" content="A personal home dashboard that is kept open all day. It lists scheduled report tasks with their status, last and next run and full reports, has a daily weigh-in form with weight, body fat and body measurement history, charts of running and heart rate from a sports watch, a goal tracker across the top, and a fitness tab with the weekly training plan and animated exercise drawings. Similar to a personal start page or life tracker.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Literata:opsz,wght@7..72,500;7..72,600&display=swap" rel="stylesheet">
@@ -15,7 +15,8 @@
 --band:light-dark(#0b4f8a,#0c2a47);--band-ink:#ffffff;--band-mute:light-dark(#c9dbef,#9fb6cf);
 --blue:light-dark(#0b4f8a,#6aa8e8);--blue-wash:light-dark(rgba(11,79,138,.10),rgba(106,168,232,.14));
 --red:light-dark(#c1121f,#ef5a63);--amber:light-dark(#b26b00,#f0b440);--ok:light-dark(#18823a,#4cc46a);--grey:light-dark(#8a909c,#6c7484);
---grid:light-dark(#e7e7e7,#2a303b);--axis:light-dark(#c2c2c2,#474f5c)}
+--grid:light-dark(#e7e7e7,#2a303b);--axis:light-dark(#c2c2c2,#474f5c);
+--fig:light-dark(#22313f,#dfe6ee);--fig-far:light-dark(#9aabbb,#6b7b8c);--prop:light-dark(#a3abb4,#6d7782);--prop-fill:light-dark(#d5dade,#39414b);--cable:light-dark(#c98a12,#e0a84a);--obj:light-dark(#c1121f,#ef5a63)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
@@ -31,7 +32,7 @@ pre,.scroll{overflow-x:auto}
 .num{font-variant-numeric:tabular-nums}
 
 /* header band */
-header{background:var(--band);color:var(--band-ink);padding:18px 0 20px}
+header{background:var(--band);color:var(--band-ink);padding:20px 0 24px}
 .top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
 .top h1{margin-right:auto}
 .top .date{color:var(--band-mute);font-size:15px}
@@ -40,6 +41,8 @@ nav a,.ghost{color:var(--band-ink);text-decoration:none;padding:8px 14px;border-
 nav a[aria-current=page]{background:rgba(255,255,255,.16)}
 nav a:hover,.ghost:hover{background:rgba(255,255,255,.10)}
 .ghost{border-color:rgba(255,255,255,.28);font-size:14px}
+.icon-btn{width:44px;height:44px;padding:0;justify-content:center}
+.icon-btn svg{width:22px;height:22px;display:block}
 .ghost[aria-pressed=true]{background:rgba(255,255,255,.16)}
 .strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin-top:16px}
 .chip{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:10px 12px;color:var(--band-ink);text-align:left;width:100%}
@@ -54,11 +57,14 @@ button.chip:hover{background:rgba(255,255,255,.14)}
 .chip .tag{float:right;font-size:12px;padding:1px 8px;border-radius:99px;background:rgba(255,255,255,.16);color:var(--band-ink)}
 .chip .tag.off{background:#fff;color:#a00d17}
 
-main{padding:24px 0 48px}
+main.wrap{padding-top:44px;padding-bottom:56px}
+@media(max-width:600px){main.wrap{padding-top:32px}}
 .view[hidden]{display:none}
 .grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px;align-items:start}
 @media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
-.sec-h{display:flex;align-items:baseline;gap:12px;margin-bottom:10px;flex-wrap:wrap}
+.sec-h{display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.sec-h+.legend{margin-top:-4px}
+.band-gap{margin-top:40px}
 .sec-h h2{margin-right:auto}
 .card{background:var(--panel);border-radius:12px;padding:16px}
 .stack-gap>*+*{margin-top:24px}
@@ -146,6 +152,46 @@ td .btn{min-height:36px;padding:4px 10px;font-size:13px}
 .dialog{background:var(--bg);border-radius:14px;padding:20px;width:min(520px,100%);max-height:90vh;overflow:auto}
 .dialog h2{margin-bottom:12px}
 
+/* fitness plan */
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:16px}
+@media(max-width:700px){.days{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.days button{min-height:64px;text-align:left;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:13px;line-height:1.3}
+.days button b{display:block;font-size:14px;margin-bottom:2px}
+.days button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:transparent}
+.days button.today:not([aria-pressed=true]){border-color:var(--blue)}
+.plan-items{list-style:none;margin:0;padding:0}
+.plan-items>li{padding:12px 0;border-bottom:1px solid var(--line)}
+.plan-items>li:first-child{padding-top:0}
+.kind{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;background:var(--hover);margin-right:8px;vertical-align:2px}
+.ex{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:4px 14px;padding:12px 0;border-top:1px solid var(--line);align-items:start}
+.ex .fig-box{grid-row:span 2;background:var(--panel);border-radius:10px;padding:2px;cursor:pointer;border:0}
+.ex .fig-box svg{width:84px;height:63px;display:block}
+.ex .nm{font-weight:600}
+.ex .sw{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ex .sw small{display:block;color:var(--mute)}
+.ex .nt{grid-column:2/4;font-size:14px;color:var(--mute)}
+.ex details{grid-column:2/4;font-size:14px}
+.ex details summary{padding:4px 0}
+.ex ul{margin:4px 0 8px;padding-left:18px}
+.alts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:8px;margin-top:6px}
+.alt{display:flex;gap:8px;align-items:center;background:var(--panel);border-radius:8px;padding:6px}
+.alt svg{width:64px;height:48px;flex:none}
+.bigfig svg{width:100%;max-width:420px;height:auto;display:block;margin:0 auto}
+.ticks{list-style:none;margin:0;padding:0}
+.ticks li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.ticks input{width:22px;height:22px;min-height:0;margin:2px 0 0;flex:none;accent-color:var(--blue)}
+.ticks label{color:var(--ink);font-size:15px}
+.ticks label span{display:block;color:var(--mute);font-size:13px}
+.phase{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.cols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:900px){.cols2{grid-template-columns:minmax(0,1fr)}}
+svg .fp,svg .fc,svg .fb,svg .fo,svg .fo-ring{fill:none;stroke-linecap:round;stroke-linejoin:round}
+svg .fp{stroke:var(--prop);stroke-width:2}svg .fp-thick{stroke-width:4}svg .fp-floor{stroke-width:1.5}
+svg .fp-fill{fill:var(--prop-fill)}svg .fp-anchor{fill:var(--panel);stroke:var(--prop);stroke-width:2}
+svg .fc{stroke:var(--cable);stroke-width:1.5}svg .fb{stroke:var(--fig);stroke-width:5}svg .fb-far{stroke:var(--fig-far)}
+svg .fb-torso-line{stroke-width:8}svg .fb-torso{fill:var(--fig);stroke:var(--fig);stroke-width:4;stroke-linejoin:round}
+svg .fb-head{fill:var(--fig)}svg .fb-hand{stroke-width:4}svg .fo{stroke:var(--obj);stroke-width:3}svg .fo-plate{stroke-width:5}
+svg .fo-ring{stroke:var(--obj);stroke-width:2.5}svg .fo-fill{fill:var(--obj)}svg.fig-missing text{fill:var(--mute);font-size:12px}
 .banner{background:light-dark(#fff4e5,#2b2110);border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:14px}
 .banner[hidden]{display:none}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
@@ -163,7 +209,7 @@ td .btn{min-height:36px;padding:4px 10px;font-size:13px}
         <a href="#health" data-v="health">Health</a>
         <a href="#fitness" data-v="fitness">Fitness</a>
       </nav>
-      <button class="ghost" id="sound" aria-pressed="false" type="button">Sound off</button>
+      <button class="ghost icon-btn" id="sound" aria-pressed="false" type="button" aria-label="Sound off" title="Sound off"></button>
     </div>
     <div class="strip" id="strip" aria-live="polite"><div class="chip"><b>Loading</b><span>Connecting to your data</span></div></div>
   </div>
@@ -194,6 +240,10 @@ td .btn{min-height:36px;padding:4px 10px;font-size:13px}
               <div class="actions"><button class="btn primary" type="submit">Save</button><span class="msg" id="q-msg" role="status"></span></div>
             </form>
           </div>
+        </div>
+        <div>
+          <div class="sec-h"><h2>Training today</h2><a class="small" href="#fitness">Week plan</a></div>
+          <ul class="plan-items" id="today-plan"></ul>
         </div>
         <div>
           <div class="sec-h"><h2>Pages</h2></div>
@@ -230,6 +280,8 @@ td .btn{min-height:36px;padding:4px 10px;font-size:13px}
     <div class="multi" id="c-meas"></div>
     <div class="sec-h" style="margin-top:28px"><h2>History</h2><span class="small muted">Edit a day with the form on the overview: pick its date and the saved values load.</span></div>
     <div id="h-table"></div>
+    <div class="sec-h band-gap" id="activity"><h2>Activity from Garmin</h2><span class="small muted" id="g-src"></span><button class="btn" type="button" id="g-refresh">Refresh</button><button class="btn" type="button" id="g-sync" hidden>Sync Garmin now</button></div>
+    <div id="g-body"></div>
   </section>
 
   <section class="view" id="v-fitness" hidden>
@@ -241,6 +293,7 @@ td .btn{min-height:36px;padding:4px 10px;font-size:13px}
 
 <script src="vendor/marked.umd.js"></script>
 <script src="vendor/purify.min.js"></script>
+<script src="vendor/figures.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

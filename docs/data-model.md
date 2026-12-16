@@ -15,7 +15,9 @@ Limits: 25,000 documents per database, 256 KiB per document.
 | `goals/<id>` | goal | the page (goal dialog) |
 | `config/health` | (single) | the page (measurement list) |
 | `links/<id>` | linked page | Claude |
-| `garmin/<YYYY-MM>` | month | Garmin sync (not connected yet) |
+| `cache/plan`, `cache/cardio`, `cache/daily` | source file | the page, after reading OneDrive |
+| `ticks/<YYYY-MM-DD>` | day | the page (daily minimums checkboxes) |
+| `config/garmin` | (single) | Claude (id of the Garmin sync trigger) |
 
 ## tasks/&lt;taskId&gt;
 
@@ -68,18 +70,44 @@ Garmin activities.
 {"label": "AI news report", "url": "https://claude.ai/artifact/...", "note": "", "order": 1}
 ```
 
-## garmin/&lt;YYYY-MM&gt; (planned)
+## Sources outside the database
 
-One document per month keeps the document count low.
+The plan and the Garmin logs stay in the OneDrive health folder
+(`Documenten/health/`) and are read by the page through the Microsoft 365
+connector (`read_resource` on `file:///<driveId>/Documenten/health/<file>`):
+
+| Key | File | Written by |
+|---|---|---|
+| `plan` | `workouts.json` | the fitness-plan sessions (not this repo) |
+| `cardio` | `logs/cardio.csv` | Garmin sync (`tools/garmin_sync.py`) |
+| `daily` | `logs/daily.csv` | Garmin sync |
+
+A run is any cardio row whose `type` contains "run".
+
+## cache/&lt;key&gt;
+
+Last good copy of each source, so the page shows data at once and still works
+when the connector is unavailable. The page rewrites a document only when the
+file's hash changes.
 
 ```json
-{"updatedAt": "2026-12-16T22:05:00Z",
- "days": [{"date": "2026-12-16", "steps": 9000, "restingHr": 52, "intensityMin": 40,
-           "kcal": 2600, "sleepH": 7.4, "hrv": 61}],
- "activities": [{"id": "123", "date": "2026-12-15", "type": "running",
-                 "distanceKm": 6.2, "durationMin": 34, "paceSecPerKm": 329,
-                 "avgHr": 151, "maxHr": 172, "kcal": 450}]}
+{"sig": "1a2b3c-48211", "readAt": "2026-12-16T21:05:00Z", "plan": {"...": "workouts.json"}}
+{"sig": "...", "readAt": "...", "cols": ["date","time","type","km","min"], "rows": [["2026-12-15","18:02","running","6.2","34"]]}
 ```
 
-A run is any activity whose `type` contains "run". The sync should rewrite the
-current and previous month on each run.
+## ticks/&lt;YYYY-MM-DD&gt;
+
+```json
+{"date": "2026-12-16", "pushups": true, "plank": true}
+```
+
+Keys are slugs of the plan's daily-minimum items.
+
+## config/garmin
+
+```json
+{"triggerId": "trig_..."}
+```
+
+When set (and the page's connector declaration allows Claude Code Remote
+`fire_trigger`), the Health tab shows "Sync Garmin now", which fires that trigger.

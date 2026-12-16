@@ -13,9 +13,12 @@ Private personal dashboard, published as a Claude artifact with its own database
   other Claude pages.
 - **Task detail** (`#task-<id>`): every reported run, with the full report rendered.
 - **Health** (`#health`): weight (daily points plus 7-day average), body fat and
-  measurement charts with goal lines, and the full history with edit and delete.
-- **Fitness** (`#fitness`): weekly running distance, pace per run, resting heart
-  rate and recent runs, once Garmin data is sent to the database.
+  measurement charts with goal lines, the full history with edit and delete, and
+  activity from Garmin (weekly running km, pace per run, resting heart rate,
+  recent activities) read from the OneDrive Garmin logs.
+- **Fitness** (`#fitness`): the training plan from `workouts.json`: today's
+  session, daily minimums with checkboxes, running targets, the week plan with
+  exercise drawings, and targets.
 - Optional chime on new results and a different one on failures or missed runs
   (turn on with the Sound button; browsers need one click before playing sound).
 
@@ -24,13 +27,15 @@ Editing task prompts and schedules stays in Claude chat.
 ## Layout
 
 - `app/index.html`, `app/app.js`: the page. No build step.
-- `app/vendor/`: marked 15.0.12 and DOMPurify 3.5.0, shipped with the page.
+- `app/vendor/`: marked 15.0.12 and DOMPurify 3.5.0, shipped with the page;
+  `figures.js`, the exercise drawings from the local fitness dashboard.
 - `docs/data-model.md`: database collections and fields.
 - `docs/run-record.md`: what each scheduled task writes after a run.
 
 ## Publishing
 
-Publish `app/index.html`, `app/app.js`, `app/vendor/marked.umd.js` and
-`app/vendor/purify.min.js` to the artifact above (claude-artifacts
-`publish_files`, keeping the paths relative to `app/`). The database
-declaration is `{db: {rules: [{path: "", read: "admin", write: "admin"}]}}`.
+Publish `app/index.html`, `app/app.js` and the files in `app/vendor/` to the
+artifact above (claude-artifacts `publish_files`, keeping the paths relative to
+`app/`). Capabilities: `{db: {rules: [{path: "", read: "admin", write: "admin"}]},
+mcp: [{server: "Microsoft 365", tools: ["read_resource"]}]}`; the viewer asks once
+before the page may use the connector.
