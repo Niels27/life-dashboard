@@ -985,11 +985,220 @@ function measDialog(){
 }
 $('#edit-meas').addEventListener('click', measDialog);
 
+/* ---------- finance ---------- */
+/* Reads "Financieel overzicht 2027.xlsx" (sheets 1-4) as text through the Microsoft 365 connector and shows it with
+   Niels's own rules: yearly costs are NOT part of the monthly budget; they are paid from the December payment
+   (winstdeling) and the May holiday pay. Read-only: the spreadsheet stays the place to edit. */
+const FIN_URI = 'file:///17DCB4DD624545F0/Documenten/Administratie/00 Financieel overzicht/Financieel overzicht 2027.xlsx';
+const FIN_WEB = 'https://onedrive.live.com?cid=17DCB4DD624545F0&id=17DCB4DD624545F0!sa0a1091382c643df855081f8b7a73d91';
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const eur0 = v => (v < 0 ? '−€' : '€') + Math.abs(Math.round(v)).toLocaleString('en-GB');
+const eur2 = v => (v < 0 ? '−€' : '€') + Math.abs(v).toLocaleString('en-GB', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+/* ---- parse the connector's workbook text ---- */
+function parseWorkbookText(text){
+  const sheets = {}, stored = {};
+  let cur = null, mode = 'rows', st = null;
+  for (const line of String(text).split('\n')) {
+    let m;
+    if ((m = line.match(/^## Sheet: (.+?) — /))) { cur = sheets[m[1]] = []; mode = 'rows'; continue; }
+    if (line.startsWith('## Stored values')) { cur = null; mode = 'stored'; continue; }
+    if (mode === 'stored') {
+      if ((m = line.match(/^Sheet (.+):$/))) st = stored[m[1]] = {};
+      else if (st && (m = line.match(/^([A-Z]{1,3})(\d+): ≈?(.+)$/))) st[m[1] + m[2]] = m[3];
+      continue;
+    }
+    if (!cur) continue;
+    if (line === 'Formulas:') { mode = 'formulas'; continue; }
+    if (mode === 'formulas') continue;
+    if ((m = line.match(/^\[(\d+) empty rows?\]$/))) { for (let i = 0; i < +m[1]; i++) cur.push([]); continue; }
+    cur.push(line.split('\t'));
+  }
+  return {sheets, stored};
+}
+function num(s){
+  if (s == null) return null;
+  let t = String(s).trim();
+  if (t === '-' || t === '–') return 0;
+  if (!t) return null;
+  const neg = /^[-−]/.test(t) || /^\(.*\)$/.test(t);
+  t = t.replace(/[€\s,()]/g, '').replace(/^[-−]/, '');
+  const pct = t.endsWith('%');
+  let n = parseFloat(pct ? t.slice(0, -1) : t);
+  if (!isFinite(n)) return null;
+  if (pct) n /= 100;
+  return neg ? -n : n;
+}
+const colLetter = i => String.fromCharCode(65 + i);
+function parseFinance(text){
+  const {sheets, stored} = parseWorkbookText(text);
+  const posts = sheets['Mijn posten'], inst = sheets['Instellingen'], bel = sheets['Beleggen'];
+  if (!posts || !inst) throw {code: 'parse', message: 'expected sheets were not found'};
+  const cell = (sheet, rows, r, c) => { const sv = stored[sheet]?.[colLetter(c) + (r + 1)]; return sv != null ? num(sv) : num(rows[r]?.[c]); };
+  // Mijn posten: four lists
+  const lists = {incM: [], expM: [], expY: [], incY: []};
+  const SEC = [[/^Inkomsten per maand/i, 'incM'], [/^Uitgaven per maand/i, 'expM'], [/^Uitgaven per jaar/i, 'expY'], [/^Inkomsten per jaar/i, 'incY']];
+  let sec = null, cols = null;
+  posts.forEach((row, r) => {
+    const a = (row[0] || '').trim();
+    if (!a) return;
+    const hit = SEC.find(([re]) => re.test(a));
+    if (hit) { sec = hit[1]; cols = null; return; }
+    if (a === 'Omschrijving') { cols = {}; row.slice(0, 10).forEach((h, i) => { cols[h.trim().toLowerCase()] = i; }); return; }
+    if (!sec || !cols) return;
+    const g = k => { const i = Object.keys(cols).find(h => h.startsWith(k)); return i == null ? '' : (row[cols[i]] || '').trim(); };
+    const amount = cell('Mijn posten', posts, r, cols['bedrag'] ?? 1);
+    if (amount == null) return;
+    const month = parseInt(g('betaalmaand'), 10);
+    lists[sec].push({name: a, amount, cat: g('categorie'), month: month >= 1 && month <= 12 ? month : null, certainty: g('zekerheid'), note: g('opmerking')});
+  });
+  // Instellingen: label -> value, plus key dates
+  const kv = {}, dates = [];
+  let inDates = false;
+  inst.forEach((row, r) => {
+    const a = (row[0] || '').trim(); if (!a) return;
+    if (/^Belangrijke data/i.test(a)) { inDates = true; return; }
+    if (inDates) { dates.push({label: a, note: (row[2] || '').trim()}); return; }
+    const v = cell('Instellingen', inst, r, 1);
+    if (v != null) kv[a] = v;
+  });
+  const find = re => { const k = Object.keys(kv).find(x => re.test(x)); return k ? kv[k] : null; };
+  let etf = null;
+  (bel || []).forEach((row, r) => { if (/^Maandelijkse inleg/i.test((row[0] || '').trim())) etf = cell('Beleggen', bel, r, 1); });
+  return {
+    lists, dates, etf,
+    savings: find(/^Spaarsaldo/i), checking: find(/^Betaalrekening/i), savingsRate: find(/^Spaarrente/i),
+    bufferMonths: find(/^Buffer/i), debt: find(/^Huidige schuld/i), debtRate: find(/^Rente/i),
+    japan: find(/^Japan-reis/i), japanMonth: find(/^Maand Japan/i), car: find(/^Nieuwe auto/i), carMonths: find(/^Maanden tot aankoop/i)
+  };
+}
+
+/* ---- the model ---- */
+function model(F){
+  const sum = a => a.reduce((s, x) => s + x.amount, 0);
+  const incM = sum(F.lists.incM), expM = sum(F.lists.expM), surplus = incM - expM;
+  const unsure = F.lists.incM.filter(x => /onzeker/i.test(x.certainty));
+  const etf = F.etf || 0;
+  const expY = sum(F.lists.expY), incY = sum(F.lists.incY);
+  // Yearly pot: December income funds the next year's yearly bills; other yearly income adds in its month.
+  const sure = x => !/onzeker/i.test(x.certainty || '');
+  const decIn = F.lists.incY.filter(x => x.month === 12 && sure(x)), unsureY = F.lists.incY.filter(x => !sure(x));
+  let bal = sum(decIn), fromSurplus = 0, coveredUntil = 0;
+  const months = MONTHS.map((label, i) => {
+    const m = i + 1;
+    const ins = F.lists.incY.filter(x => x.month === m && m !== 12 && sure(x)), outs = F.lists.expY.filter(x => x.month === m);
+    bal += sum(ins) - sum(outs);
+    let topUp = 0;
+    if (bal < 0) { topUp = -bal; fromSurplus += topUp; bal = 0; }
+    else if (outs.length) coveredUntil = m;
+    return {m, label, ins, outs, bal, topUp};
+  });
+  const noMonth = F.lists.expY.filter(x => !x.month);
+  // If the salary stops, the December payment stops too, so the buffer counts the yearly bills per month.
+  const buffer = (F.bufferMonths || 0) * (expM + expY / 12);
+  const debtInterest = (F.debt || 0) * (F.debtRate || 0) / 12;
+  const duoPay = F.lists.expM.find(x => /duo/i.test(x.name))?.amount || 0;
+  return {incM, expM, surplus, unsure, unsureY, etf, toSavings: surplus - etf, expY, incY, decIn, months, fromSurplus, coveredUntil, noMonth, buffer, debtInterest, duoPay};
+}
+
+/* Yearly bills in the coming month(s), for the bell. */
+function upcomingBills(F, now = new Date()){
+  if (!F) return [];
+  const out = [];
+  for (const add of [0, 1]) {
+    const d = new Date(now.getFullYear(), now.getMonth() + add, 1), m = d.getMonth() + 1;
+    const bills = F.lists.expY.filter(x => x.month === m);
+    if (bills.length) out.push({ym: d.getFullYear() + '-' + String(m).padStart(2, '0'), label: d.toLocaleDateString('en-GB', {month: 'long', year: 'numeric'}), bills, total: bills.reduce((s, x) => s + x.amount, 0), current: add === 0});
+  }
+  return out;
+}
+
+/* ---- render ---- */
+function renderFinance(){
+  const el = $('#fin'); if (!el) return;
+  const F = S.fin, src = S.src.finance || {};
+  const srcLine = `From OneDrive Administratie, Financieel overzicht 2027.xlsx${src.readAt ? ', read ' + fmtWhen(Date.parse(src.readAt)) : ''}${src.err ? ', ' + src.err : ''}`;
+  const head = `<div class="sec-h"><h2>Finance</h2><span class="small muted">${esc(srcLine)}</span><a class="btn" href="${FIN_WEB}" target="_blank" rel="noopener noreferrer">Open in OneDrive</a><button class="btn" type="button" id="f-refresh">Refresh</button></div>`;
+  if (!F) { el.innerHTML = head + `<div class="empty">${S.loaded.finance ? 'The spreadsheet could not be read' + (src.err ? ': ' + esc(src.err) : '') + '.' : 'Loading'}</div>`; return; }
+  const M = model(F);
+  const key = JSON.stringify([src.readAt, src.err, M.incM, M.expM, M.expY, new Date().getMonth()]);
+  if (el._key === key && el.childElementCount) return;
+  el._key = key;
+  const tile = (label, v, d) => `<div class="card stat"><div class="small muted">${esc(label)}</div><div class="v num">${esc(v)}</div><div class="d">${d}</div></div>`;
+  const up = upcomingBills(F);
+  const freeSavings = (F.savings || 0) - M.buffer - (F.japan || 0);
+  const cats = {};
+  for (const x of F.lists.expM) cats[x.cat || 'Overig'] = (cats[x.cat || 'Overig'] || 0) + x.amount;
+  const catBars = Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([label, v]) => ({label, v}));
+  const listRows = (items, showMonth) => items.map(x => `<tr><td>${esc(x.name)}${x.note ? `<div class="small muted">${esc(x.note)}</div>` : ''}</td>${showMonth ? `<td>${x.month ? MONTHS[x.month - 1] : '?'}</td>` : ''}<td>${esc(x.certainty || '')}</td><td class="n">${eur2(x.amount)}</td></tr>`).join('');
+  const potMonths = M.months.filter(mo => mo.ins.length || mo.outs.length);
+  el.innerHTML = head + `
+  <div class="fin-tiles">
+    ${tile('Left over per month', eur0(M.surplus), `${eur0(M.incM)} in, ${eur0(M.expM)} out${M.unsure.length ? `. Includes ${esc(M.unsure.map(x => x.name + ' ' + eur0(x.amount)).join(', '))} (uncertain)` : ''}`)}
+    ${tile('After ETF', eur0(M.toSavings), `${eur0(M.etf)} to the ETF, the rest to savings`)}
+    ${tile('Yearly costs', eur0(M.expY), `Paid from the December payment and holiday pay, not from the monthly budget`)}
+    ${tile('Savings', eur0(F.savings || 0), `Buffer goal ${eur0(M.buffer)} (${esc(String(F.bufferMonths || 0))} months of costs, yearly bills included)${F.japan ? `, Japan ${eur0(F.japan)} set aside` : ''}. Free: ${eur0(freeSavings)}`)}
+  </div>
+  ${up.length ? `<div class="card fin-next"><b>Coming up:</b> ${up.map(u => `${esc(u.label)}: ${esc(u.bills.map(b => b.name.replace(/\s*\([a-z][^)]*\)$/, '') + ' ' + eur0(b.amount)).join(', '))} (${eur0(u.total)})`).join('. ')}</div>` : ''}
+  <div class="cols2 band-gap">
+    <div>
+      <h3 style="margin-bottom:6px">Yearly pot</h3>
+      <p class="small muted" style="margin:0 0 10px">Starts with the December money (${esc(M.decIn.map(x => x.name.replace(/\s*\([a-z][^)]*\)$/, '') + ' ' + eur0(x.amount)).join(', ')) || 'none'}), plus other yearly income in its month.${M.unsureY.length ? ` Not counted because uncertain: ${esc(M.unsureY.map(x => x.name.replace(/\s*\([a-z][^)]*\)$/, '') + ' ' + eur0(x.amount)).join(', '))}.` : ''}</p>
+      <table class="fin-pot"><thead><tr><th>Month</th><th>Bills and income</th><th class="n">Pot after</th></tr></thead><tbody>
+      ${potMonths.map(mo => `<tr><td>${mo.label}</td><td>${mo.outs.map(b => `<div>${esc(b.name.replace(/\s*\([a-z][^)]*\)$/, ''))} <span class="muted">−${eur0(b.amount)}</span></div>`).join('')}${mo.ins.map(b => `<div>${esc(b.name.replace(/\s*\([a-z][^)]*\)$/, ''))} <span class="muted">+${eur0(b.amount)}</span></div>`).join('')}${mo.topUp ? `<div class="fin-short">${eur0(mo.topUp)} from that month's surplus</div>` : ''}</td><td class="n">${eur0(mo.bal)}</td></tr>`).join('')}
+      </tbody></table>
+      <p class="small" style="margin:8px 0 0">${M.fromSurplus > 0 ? `The December money covers the bills ${M.coveredUntil ? 'through ' + new Date(2027, M.coveredUntil - 1, 1).toLocaleDateString('en-GB', {month: 'long'}) : 'for none of the months'}. After that, ${eur0(M.fromSurplus)} a year has to come out of the monthly surplus.` : 'The December money and holiday pay cover all yearly bills.'}${M.noMonth.length ? ` No pay month set for: ${esc(M.noMonth.map(x => x.name).join(', '))}.` : ''}</p>
+    </div>
+    <div>
+      <h3 style="margin-bottom:6px">Monthly costs by category</h3>
+      <table class="fin-cat"><tbody>${catBars.map(b => `<tr><td>${esc(b.label)}</td><td class="bar"><span style="width:${(100 * b.v / catBars[0].v).toFixed(1)}%"></span></td><td class="n">${eur0(b.v)}</td></tr>`).join('')}</tbody></table>
+      <h3 style="margin:22px 0 6px">DUO study debt</h3>
+      <div class="card"><b>${eur0(F.debt || 0)}</b> at ${fmtV((F.debtRate || 0) * 100, 2)}%. You pay ${eur2(M.duoPay)} a month; interest is about ${eur2(M.debtInterest)}${M.duoPay < M.debtInterest ? `, so the debt grows by about ${eur0(M.debtInterest - M.duoPay)} a month` : ''}.</div>
+      ${F.car || F.japan ? `<h3 style="margin:22px 0 6px">Goals</h3><div class="card">${F.japan ? `<div>Japan trip ${eur0(F.japan)}${F.japanMonth ? ', ' + MONTHS[F.japanMonth - 1] + ' 2027' : ''}: set aside from savings.</div>` : ''}${F.car ? `<div style="margin-top:6px">Car ${eur0(F.car)} in ${esc(String(F.carMonths || '?'))} months: ${eur0(F.car / (F.carMonths || 1))} a month needed; ${eur0(M.toSavings)} goes to savings each month now.</div>` : ''}</div>` : ''}
+    </div>
+  </div>
+  <div class="sec-h band-gap"><h2>All items</h2></div>
+  <div class="cols2">
+    <div><h3 style="margin-bottom:6px">Monthly income</h3><div class="scroll"><table><thead><tr><th>Item</th><th>Certainty</th><th class="n">Amount</th></tr></thead><tbody>${listRows(F.lists.incM)}</tbody></table></div>
+      <h3 style="margin:18px 0 6px">Yearly income</h3><div class="scroll"><table><thead><tr><th>Item</th><th>Month</th><th>Certainty</th><th class="n">Amount</th></tr></thead><tbody>${listRows(F.lists.incY, true)}</tbody></table></div></div>
+    <div><h3 style="margin-bottom:6px">Monthly costs</h3><div class="scroll"><table><thead><tr><th>Item</th><th>Certainty</th><th class="n">Amount</th></tr></thead><tbody>${listRows(F.lists.expM)}</tbody></table></div>
+      <h3 style="margin:18px 0 6px">Yearly costs</h3><div class="scroll"><table><thead><tr><th>Item</th><th>Month</th><th>Certainty</th><th class="n">Amount</th></tr></thead><tbody>${listRows(F.lists.expY, true)}</tbody></table></div></div>
+  </div>
+  ${F.dates.length ? `<div class="sec-h band-gap"><h2>Dates to remember</h2></div><ul class="plan-items">${F.dates.map(d => `<li><b>${esc(d.label)}</b>${d.note ? `<div class="small muted">${esc(d.note)}</div>` : ''}</li>`).join('')}</ul>` : ''}
+  <p class="small muted" style="margin-top:28px">Read-only. Edit the spreadsheet in Excel; this tab picks up changes on the next refresh (every 30 minutes while open).</p>`;
+}
+
+let finBusy = false;
+async function loadFinance(manual){
+  if (finBusy) return;
+  if (!S.mcp) { S.src.finance = {...(S.src.finance || {}), err: 'connectors are not available in this view'}; S.loaded.finance = true; renderFinance(); return; }
+  finBusy = true;
+  const b = $('#f-refresh'); if (b) { b.disabled = true; b.textContent = 'Reading'; }
+  try {
+    const r = await S.mcp.callTool(MS, 'read_resource', {uri: FIN_URI, startPage: 1, endPage: 4}, {cache: false});
+    const text = (r.content || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
+    const fin = parseFinance(text);
+    if (!fin.lists.incM.length || !fin.lists.expM.length) throw {code: 'parse'};
+    for (let w = 0; w < 25 && S.db && !S.loaded.cache; w++) await new Promise(r => setTimeout(r, 200));
+    const sig = hashStr(text), readAt = new Date().toISOString(), old = S.cache.finance;
+    S.fin = fin; S.src.finance = {readAt};
+    if (S.db && S.loaded.cache && (!old || old.sig !== sig)) { try { await S.db.doc('cache/finance').set({sig, readAt, fin}); } catch {} }
+    else if (S.db && S.loaded.cache && old && manual) { try { await S.db.doc('cache/finance').update({readAt}); } catch {} }
+  } catch (e) {
+    S.src.finance = {...(S.src.finance || {}), err: e?.code === 'parse' ? 'the spreadsheet layout was not recognised' : mcpErrText(e)};
+  }
+  finBusy = false;
+  S.loaded.finance = true;
+  const el = $('#fin'); if (el) el._key = null;
+  renderFinance(); renderBell();
+}
+document.addEventListener('click', e => { if (e.target.closest('#f-refresh')) loadFinance(true); });
+
 /* ---------- routing ---------- */
 function route(){
   const h = location.hash.slice(1) || 'overview';
   let v = 'overview', tab = null, id = null;
-  if (h === 'health' || h === 'fitness') v = h;
+  if (h === 'health' || h === 'fitness' || h === 'finance') v = h;
   else if (TAB_TASK[h]) { v = 'task'; tab = h; id = TAB_TASK[h]; }
   else if (h.startsWith('task-')) { v = 'task'; id = h.slice(5); tab = Object.keys(TAB_TASK).find(k => TAB_TASK[k] === id) || null; }
   if (id) { if (id !== S.taskId) { S.taskId = id; S.runId = null; } loadTaskHistory(S.taskId); }
@@ -1005,6 +1214,7 @@ function renderView(){
   if (S.view === 'task') renderTaskDetail();
   else if (S.view === 'health') { renderHealth(); renderActivity(); }
   else if (S.view === 'fitness') renderPlan();
+  else if (S.view === 'finance') renderFinance();
 }
 function renderTodayPlan(){
   const el = $('#today-plan'); if (!el) return;
@@ -1039,15 +1249,19 @@ function attentionItems(){
     if (extra.length) for (const a of extra) out.push({level: 'warn', title: t.name, text: a.text, href: isHttps(a.url) ? a.url : taskHref(t.id), ext: isHttps(a.url), at});
     else if (ATTN_TASKS.has(t.id) && (last.status === 'ok' || last.status === 'warning')) out.push({level: 'new', title: t.name, text: last.summary || last.title || 'New report', href: taskHref(t.id), at});
   }
+  for (const u of upcomingBills(S.fin)) {
+    const k = 'bill:' + u.ym; if (seen[k]) continue;
+    out.push({level: 'warn', title: 'Yearly bills ' + (u.current ? 'this month' : 'next month') + ', ' + eur0(u.total), text: u.bills.map(b => b.name.replace(/\s*\([a-z][^)]*\)$/, '') + ' ' + eur0(b.amount)).join(', '), href: '#finance', seenKey: k, sortAt: 0});
+  }
   return out.sort((a, b) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1) || (b.sortAt || b.at || 0) - (a.sortAt || a.at || 0));
 }
 function renderBell(){
-  const items = S.loaded.tasks && S.loaded.runs ? attentionItems() : [];
+  const items = (S.loaded.tasks && S.loaded.runs) || S.loaded.failed ? attentionItems() : [];
   const n = $('#bell-n'); n.hidden = !items.length; n.textContent = items.length > 9 ? '9+' : String(items.length);
   $('#bell').setAttribute('aria-label', items.length ? `Notifications, ${items.length} need attention` : 'Notifications, nothing needs attention');
   const pop = $('#bell-pop'); if (pop.hidden) return;
   pop.innerHTML = `<div class="bp-h"><b>Needs attention</b>${items.some(i => i.level !== 'bad') ? '<button type="button" class="linkish" id="bell-read">Mark all read</button>' : ''}</div>`
-    + (items.length ? `<ul>${items.map(i => `<li><a href="${esc(i.href)}"${i.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}><span class="dot ${i.level === 'bad' ? 's-error' : i.level === 'warn' ? 's-warn' : 's-ok'}"></span><span><span class="bt">${esc(i.title)}</span><span class="bs" style="display:block">${esc(i.text)}</span>${i.at ? `<span class="bs">${esc(fmtWhen(i.at))}</span>` : ''}</span></a></li>`).join('')}</ul>` : '<div class="empty">Nothing needs your attention.</div>');
+    + (items.length ? `<ul>${items.map(i => `<li><a href="${esc(i.href)}"${i.seenKey ? ` data-seen="${esc(i.seenKey)}"` : ''}${i.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}><span class="dot ${i.level === 'bad' ? 's-error' : i.level === 'warn' ? 's-warn' : 's-ok'}"></span><span><span class="bt">${esc(i.title)}</span><span class="bs" style="display:block">${esc(i.text)}</span>${i.at ? `<span class="bs">${esc(fmtWhen(i.at))}</span>` : ''}</span></a></li>`).join('')}</ul>` : '<div class="empty">Nothing needs your attention.</div>');
 }
 function closeBell(){ const p = $('#bell-pop'); if (!p.hidden) { p.hidden = true; $('#bell').setAttribute('aria-expanded', 'false'); } }
 $('#bell').addEventListener('click', e => {
@@ -1065,9 +1279,11 @@ $('#bell-pop').addEventListener('click', e => {
   e.stopPropagation();
   if (e.target.closest('#bell-read')) {
     const upd = {}; for (const t of S.tasks) { const l = runsFor(t.id)[0]; if (l) upd[t.id] = l.finishedAt || l.startedAt; }
+    for (const u of upcomingBills(S.fin)) upd['bill:' + u.ym] = new Date().toISOString();
     markSeen(upd); renderTasks(); renderStrip(); renderBell(); return;
   }
-  if (e.target.closest('a')) closeBell();
+  const a = e.target.closest('a');
+  if (a) { if (a.dataset.seen) { markSeen({[a.dataset.seen]: new Date().toISOString()}); renderBell(); } closeBell(); }
 });
 document.addEventListener('click', closeBell);
 window.addEventListener('resize', closeBell);
@@ -1096,14 +1312,14 @@ let slowTimer = null;
 const docs = snap => snap.docs.map(d => ({id: d.id, ...d.data()}));
 async function start(){
   renderAll(); route();
-  if (!window.claude || typeof window.claude.use !== 'function') { S.loaded.failed = true; banner('This page needs to be opened on claude.ai to load your data.'); loadOneDrive(false); return; }
+  if (!window.claude || typeof window.claude.use !== 'function') { S.loaded.failed = true; banner('This page needs to be opened on claude.ai to load your data.'); loadOneDrive(false); loadFinance(false); return; }
   slowTimer = setTimeout(() => banner('Your data can’t be reached yet. It will appear when the connection comes back.'), 10000);
   let db = null;
   try { db = await window.claude.use('db'); } catch { db = null; }
   if (!db) {
     clearTimeout(slowTimer); S.loaded.failed = true; banner('The dashboard database is not available in this view. Open it on claude.ai while signed in.'); renderAll();
     try { S.mcp = await window.claude.use('mcp'); } catch { S.mcp = null; }
-    loadOneDrive(false); return;
+    loadOneDrive(false); loadFinance(false); return;
   }
   S.db = db;
   sub(db.collection('tasks'), 'tasks', s => { S.tasks = docs(s); });
@@ -1129,6 +1345,7 @@ async function start(){
       if (S.src[d.id]?.readAt && S.src[d.id].readAt >= (v.readAt || '')) continue;
       if (d.id === 'plan' && v.plan) applySource('plan', v.plan, v.readAt);
       else if ((d.id === 'cardio' || d.id === 'daily') && Array.isArray(v.cols)) applySource(d.id, {cols: v.cols, rows: v.rows || []}, v.readAt);
+      else if (d.id === 'finance' && v.fin) { S.fin = v.fin; S.src.finance = {...(S.src.finance || {}), readAt: v.readAt}; S.loaded.finance = true; }
     }
     if (s.docs.length) { S.loaded.garmin = true; S.loaded.plan = true; }
   });
@@ -1145,8 +1362,8 @@ async function start(){
   });
   sub(db.doc('config/garmin'), 'cfgGarmin', s => { const d = s.exists ? s.data() : {}; S.garminTrigger = typeof d.triggerId === 'string' && /^trig_[A-Za-z0-9]+$/.test(d.triggerId) ? d.triggerId : null; });
   try { S.mcp = await window.claude.use('mcp'); } catch { S.mcp = null; }
-  loadOneDrive(false);
-  setInterval(() => { if (!document.hidden) loadOneDrive(false); }, 30 * 60000);
+  loadOneDrive(false); loadFinance(false);
+  setInterval(() => { if (!document.hidden) { loadOneDrive(false); loadFinance(false); } }, 30 * 60000);
 }
 setInterval(() => { renderStrip(); renderTasks(); if (S.view === 'task') renderTaskDetail(); }, 60000);
 buildMeasInputs();

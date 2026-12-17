@@ -15,10 +15,10 @@ Limits: 25,000 documents per database, 256 KiB per document.
 | `goals/<id>` | goal | the page (goal dialog) |
 | `config/health` | (single) | the page (measurement list) |
 | `links/<id>` | linked page | Claude |
-| `cache/plan`, `cache/cardio`, `cache/daily` | source file | the page, after reading OneDrive |
+| `cache/plan`, `cache/cardio`, `cache/daily`, `cache/finance` | source file | the page, after reading OneDrive |
 | `ticks/<YYYY-MM-DD>` | day | the page (daily minimums checkboxes) |
 | `config/garmin` | (single) | Claude (id of the Garmin sync trigger) |
-| `config/seen` | (single) | the page: `{taskId: ISO time of the newest report read}`, shared between devices |
+| `config/seen` | (single) | the page: `{taskId: ISO time of the newest report read, "bill:YYYY-MM": ISO time the yearly-bills notice was dismissed}`, shared between devices |
 
 ## tasks/&lt;taskId&gt;
 
@@ -96,6 +96,21 @@ file's hash changes.
 {"sig": "1a2b3c-48211", "readAt": "2026-12-16T21:05:00Z", "plan": {"...": "workouts.json"}}
 {"sig": "...", "readAt": "...", "cols": ["date","time","type","km","min"], "rows": [["2026-12-15","18:02","running","6.2","34"]]}
 ```
+
+`cache/finance` holds the parsed spreadsheet (`{sig, readAt, fin}`), see below.
+
+## Finance (read-only)
+
+Source: OneDrive `Documenten/Administratie/00 Financieel overzicht/Financieel overzicht 2027.xlsx`,
+sheets 1-4 (Mijn posten, Overzicht, Beleggen, Instellingen), read as text with `read_resource`
+(`startPage: 1, endPage: 4`). The page never writes to the spreadsheet; edit it in Excel.
+
+Model the page applies (Niels's own rule, 2026-12-17): yearly costs are not part of the monthly
+budget. They are paid from the December income (winstdeling and other December items marked
+certain) plus other yearly income in its month (holiday pay in May). The "Yearly pot" table runs
+that pot through the year and shows any shortfall that has to come from the monthly surplus.
+Income marked "Onzeker" is left out of the pot. The buffer goal counts the yearly bills per month,
+because the December payment stops when the salary does.
 
 ## ticks/&lt;YYYY-MM-DD&gt;
 

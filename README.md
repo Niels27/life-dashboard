@@ -12,6 +12,7 @@ Private personal dashboard, published as a Claude artifact with its own database
   and next run and a one-line result, a quick daily weigh-in form, and links to
   other Claude pages.
 - **Task detail** (`#task-<id>`): every reported run, with the full report rendered.
+- **Finance** (`#finance`): read-only view of the finance spreadsheet in OneDrive (see docs/data-model.md). Upcoming yearly bills also show in the bell.
 - **Inbox** (`#inbox`) and **Social** (`#social`): the inbox/calendar and social-events reports in the same view, as tabs.
 - **Bell** in the header: failed or missed tasks, unread inbox and social reports, and `attention` items from run records.
 - **Health** (`#health`): weight (daily points plus 7-day average), body fat and
