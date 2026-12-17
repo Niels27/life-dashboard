@@ -50,7 +50,7 @@ db_write {
 | `file` | no | OneDrive path of the saved report, for reference. |
 | `error` | no | Error text, shown in red above the report. Use with `status: "error"` or `"warning"`. |
 | `attention` | no | Up to 5 `{text, url?}` items that need the user's attention (for example "DUO payment due 20 Dec"). Each shows in the dashboard's bell until the report is read. Without it, a new `ok` report from the inbox or social task shows its summary there. |
-| `items` | no | Action items the user can tick off: up to 30 `{id, title, action?, url?, due?}`. `id` is stable for the same matter across runs (letters, digits, `-`, `_`; for mail use `gmail-<threadId>`). `due` is `YYYY-MM-DD`. The dashboard shows them as a To do list with a Done button and lists open ones in the bell. See "Done items" below. |
+| `items` | no | Action items the user can tick off: up to 30 `{id, title, action?, url?, due?}`. `id` is stable for the same matter across runs (letters, digits, `-`, `_`; for mail use `gmail-<threadId>` with the Gmail API thread id (16 hex characters), not the decimal number in a thread-f web link). `due` is `YYYY-MM-DD`. The dashboard shows them as a To do list with a Done button and lists open ones in the bell. See "Done items" below. |
 
 Document id: `<taskId>--` plus the UTC start time as `YYYYMMDDTHHMMZ`, for
 example `runs/market-open-report--20261216T1353Z`. A retry of the same run then
