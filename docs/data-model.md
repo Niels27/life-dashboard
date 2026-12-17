@@ -32,6 +32,7 @@ Limits: 25,000 documents per database, 256 KiB per document.
 
 `cron` is a standard 5-field expression evaluated in `tz`; the page uses it
 for "next run" and for missed-run detection. Keep it in sync with the trigger.
+`hidden: true` leaves the task off the dashboard entirely (list, alerts, bell, sounds); its runs stay in the db.
 `enabled: false` shows the task as not scheduled. Missed-run detection only
 applies after `activeSince`.
 

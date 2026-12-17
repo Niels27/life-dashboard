@@ -1322,11 +1322,13 @@ async function start(){
     loadOneDrive(false); loadFinance(false); return;
   }
   S.db = db;
-  sub(db.collection('tasks'), 'tasks', s => { S.tasks = docs(s); });
+  // A task doc with hidden: true is left off the dashboard entirely (list, strip, bell, sounds); its runs stay in the db.
+  sub(db.collection('tasks'), 'tasks', s => { const all = docs(s); S.hiddenTasks = new Set(all.filter(t => t.hidden).map(t => t.id)); S.tasks = all.filter(t => !t.hidden); });
   sub(db.collection('runs').orderBy('startedAt', 'desc').limit(500), 'runs', s => {
     for (const ch of (s.docChanges ? s.docChanges() : [])) {
       if (ch.type === 'removed') continue;
       const r = ch.doc.data(); const end = Date.parse(r.finishedAt || r.startedAt);
+      if (S.hiddenTasks?.has(r.taskId || ch.doc.id.split('--')[0])) continue;
       if (end > bootAt && !alerted.has('run:' + ch.doc.id)) { alerted.add('run:' + ch.doc.id); tone(r.status === 'error' ? 'bad' : 'good'); }
     }
     S.runs = docs(s);
