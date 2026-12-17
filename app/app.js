@@ -19,7 +19,7 @@ const store = {
 const S = {
   db: null, mcp: null, tasks: [], runs: [], health: [], goals: [], links: [], acts: [], days: [], plan: null, ticks: {}, src: {},
   cfg: {measurements: DEFAULT_MEAS, measureEveryDays: 7, dailyWeigh: true},
-  loaded: {}, taskRuns: {}, cache: {}, garminTrigger: null, view: 'overview', taskId: null, runId: null, range: store.get('ld.range', 90)
+  loaded: {}, taskRuns: {}, cache: {}, done: {}, garminTrigger: null, view: 'overview', taskId: null, runId: null, range: store.get('ld.range', 90)
 };
 const bootAt = Date.now();
 if (!store.get('ld.firstLoad', null)) store.set('ld.firstLoad', new Date().toISOString());
@@ -371,11 +371,52 @@ async function loadTaskHistory(id){
     if (S.view === 'task' && S.taskId === id) renderTaskDetail();
   } catch (e) { S.taskRuns[id] = []; }
 }
+/* ---------- to-do items (run.items) with Done ---------- */
+/* A run may list action items: [{id, title, action?, url?, due?}]. Done state lives in db done/<taskId>--<itemId>,
+   which the task reads on its next run to leave those items out. */
+const itemKey = (taskId, id) => taskId + '--' + String(id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 100);
+function runItems(run){
+  return (Array.isArray(run?.items) ? run.items : []).filter(x => x && typeof x.id === 'string' && x.id && typeof x.title === 'string').slice(0, 30);
+}
+const dueText = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? 'due ' + fmtDay(dayMs(d), {weekday: 'short', day: 'numeric', month: 'short'}) : '';
+function renderTodo(t){
+  const el = $('#td-todo'); if (!el) return;
+  const last = runsFor(t.id)[0], items = runItems(last);
+  if (!items.length) { el.innerHTML = ''; el.hidden = true; return; }
+  el.hidden = false;
+  const open = items.filter(x => !S.done[itemKey(t.id, x.id)]), done = items.filter(x => S.done[itemKey(t.id, x.id)]);
+  const li = (x, isDone) => `<li class="${isDone ? 'is-done' : ''}"><div class="tx"><b>${esc(x.title)}</b>${x.action ? `<div class="small">${esc(x.action)}</div>` : ''}<div class="small muted">${[dueText(x.due) && esc(dueText(x.due)), isHttps(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open</a>` : ''].filter(Boolean).join(' · ')}</div></div><button type="button" class="btn ${isDone ? '' : 'primary'}" data-item="${esc(x.id)}" data-done="${isDone ? '1' : ''}">${isDone ? 'Undo' : 'Done'}</button></li>`;
+  el.innerHTML = `<div class="sec-h"><h3>To do</h3><span class="small muted">From ${esc(fmtWhen(Date.parse(last.startedAt)))}. Done items are left out of the next report.</span></div>`
+    + (open.length ? `<ul class="todo">${open.map(x => li(x, false)).join('')}</ul>` : '<div class="empty">All done.</div>')
+    + (done.length ? `<details class="todo-done"><summary class="small muted">Done (${done.length})</summary><ul class="todo">${done.map(x => li(x, true)).join('')}</ul></details>` : '');
+}
+async function setDone(taskId, item, on){
+  if (!S.db) return;
+  const key = itemKey(taskId, item.id), prev = S.done[key];
+  if (on) S.done[key] = {taskId, itemId: item.id, title: item.title, doneAt: new Date().toISOString()}; else delete S.done[key];
+  renderView(); renderBell();
+  try {
+    if (on) await S.db.doc('done/' + key).set({...S.done[key]}); else await S.db.doc('done/' + key).delete();
+  } catch {
+    if (prev) S.done[key] = prev; else delete S.done[key];
+    renderView(); renderBell();
+    banner('Could not save that change. Try again.');
+  }
+}
+function itemClick(e){
+  const b = e.target.closest('button[data-item]'); if (!b) return;
+  e.stopPropagation();
+  const taskId = b.dataset.task || S.taskId, item = runItems(runsFor(taskId)[0]).find(x => x.id === b.dataset.item);
+  if (item) setDone(taskId, item, !b.dataset.done);
+}
+$('#td-todo').addEventListener('click', itemClick);
+
 function renderTaskDetail(){
   const t = S.tasks.find(x => x.id === S.taskId);
-  if (!t) { $('#td-title').textContent = S.loaded.tasks ? 'Task not found' : 'Loading'; $('#td-runs').innerHTML = ''; return; }
+  if (!t) { $('#td-title').textContent = S.loaded.tasks ? 'Task not found' : 'Loading'; $('#td-runs').innerHTML = ''; $('#td-todo').hidden = true; return; }
   const st = taskState(t);
   $('#td-title').textContent = t.name;
+  renderTodo(t);
   $('#td-sched').innerHTML = esc([t.scheduleText, st.next ? 'next ' + fmtWhen(st.next) : ''].filter(Boolean).join(', ')) + (t.page && isHttps(t.page.url) ? ` · <a href="${esc(t.page.url)}" target="_blank" rel="noopener noreferrer">${esc(t.page.label || 'Open page')}</a>` : '');
   const runs = st.runs;
   if (!runs.find(r => r.id === S.runId)) S.runId = runs[0]?.id || null;
@@ -1244,10 +1285,12 @@ function attentionItems(){
   for (const t of S.tasks) {
     const st = taskState(t), last = st.last, at = last ? Date.parse(last.finishedAt || last.startedAt) : st.prev;
     if (st.s === 'error' || st.s === 'missed') out.push({level: 'bad', title: t.name + (st.s === 'missed' ? ': run missed' : ': failed'), text: st.s === 'missed' ? st.label : (last?.error || last?.summary || ''), href: taskHref(t.id), at: st.s === 'missed' ? null : at, sortAt: at});
+    const its = runItems(last);
+    for (const x of its) if (!S.done[itemKey(t.id, x.id)]) out.push({level: 'warn', title: x.title, text: [t.name, dueText(x.due)].filter(Boolean).join(', '), href: taskHref(t.id), doneTask: t.id, doneId: x.id, sortAt: 1});
     if (!last || !st.isNew) continue;
     const extra = Array.isArray(last.attention) ? last.attention.filter(a => a && typeof a.text === 'string').slice(0, 5) : [];
     if (extra.length) for (const a of extra) out.push({level: 'warn', title: t.name, text: a.text, href: isHttps(a.url) ? a.url : taskHref(t.id), ext: isHttps(a.url), at});
-    else if (ATTN_TASKS.has(t.id) && (last.status === 'ok' || last.status === 'warning')) out.push({level: 'new', title: t.name, text: last.summary || last.title || 'New report', href: taskHref(t.id), at});
+    else if (!its.length && ATTN_TASKS.has(t.id) && (last.status === 'ok' || last.status === 'warning')) out.push({level: 'new', title: t.name, text: last.summary || last.title || 'New report', href: taskHref(t.id), at});
   }
   for (const u of upcomingBills(S.fin)) {
     const k = 'bill:' + u.ym; if (seen[k]) continue;
@@ -1261,7 +1304,7 @@ function renderBell(){
   $('#bell').setAttribute('aria-label', items.length ? `Notifications, ${items.length} need attention` : 'Notifications, nothing needs attention');
   const pop = $('#bell-pop'); if (pop.hidden) return;
   pop.innerHTML = `<div class="bp-h"><b>Needs attention</b>${items.some(i => i.level !== 'bad') ? '<button type="button" class="linkish" id="bell-read">Mark all read</button>' : ''}</div>`
-    + (items.length ? `<ul>${items.map(i => `<li><a href="${esc(i.href)}"${i.seenKey ? ` data-seen="${esc(i.seenKey)}"` : ''}${i.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}><span class="dot ${i.level === 'bad' ? 's-error' : i.level === 'warn' ? 's-warn' : 's-ok'}"></span><span><span class="bt">${esc(i.title)}</span><span class="bs" style="display:block">${esc(i.text)}</span>${i.at ? `<span class="bs">${esc(fmtWhen(i.at))}</span>` : ''}</span></a></li>`).join('')}</ul>` : '<div class="empty">Nothing needs your attention.</div>');
+    + (items.length ? `<ul>${items.map(i => `<li><a href="${esc(i.href)}"${i.seenKey ? ` data-seen="${esc(i.seenKey)}"` : ''}${i.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}><span class="dot ${i.level === 'bad' ? 's-error' : i.level === 'warn' ? 's-warn' : 's-ok'}"></span><span><span class="bt">${esc(i.title)}</span><span class="bs" style="display:block">${esc(i.text)}</span>${i.at ? `<span class="bs">${esc(fmtWhen(i.at))}</span>` : ''}</span></a>${i.doneId ? `<button type="button" class="btn" data-item="${esc(i.doneId)}" data-task="${esc(i.doneTask)}">Done</button>` : ''}</li>`).join('')}</ul>` : '<div class="empty">Nothing needs your attention.</div>');
 }
 function closeBell(){ const p = $('#bell-pop'); if (!p.hidden) { p.hidden = true; $('#bell').setAttribute('aria-expanded', 'false'); } }
 $('#bell').addEventListener('click', e => {
@@ -1277,6 +1320,7 @@ $('#bell').addEventListener('click', e => {
 });
 $('#bell-pop').addEventListener('click', e => {
   e.stopPropagation();
+  if (e.target.closest('button[data-item]')) { itemClick(e); return; }
   if (e.target.closest('#bell-read')) {
     const upd = {}; for (const t of S.tasks) { const l = runsFor(t.id)[0]; if (l) upd[t.id] = l.finishedAt || l.startedAt; }
     for (const u of upcomingBills(S.fin)) upd['bill:' + u.ym] = new Date().toISOString();
@@ -1357,6 +1401,7 @@ async function start(){
     for (const c of document.querySelectorAll('#fit input[data-tick]')) c.checked = !!tk[c.dataset.tick];
     for (const st of document.querySelectorAll('.tk-stamp')) st.textContent = tickStamp();
   });
+  sub(db.collection('done'), 'done', s => { const m = {}; for (const d of s.docs) m[d.id] = d.data(); S.done = m; });
   sub(db.doc('config/seen'), 'seen', s => {
     const d = s.exists ? s.data() : {}; let changed = false;
     for (const [k, v] of Object.entries(d)) if (typeof v === 'string' && (!seen[k] || seen[k] < v)) { seen[k] = v; changed = true; }

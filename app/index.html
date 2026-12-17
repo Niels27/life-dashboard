@@ -55,6 +55,9 @@ nav a:hover,.ghost:hover{background:rgba(255,255,255,.10)}
 .bell-pop ul{list-style:none;margin:0;padding:4px 0;max-height:60vh;overflow:auto}
 .bell-pop li a{display:flex;gap:10px;padding:10px 8px;border-radius:8px;color:var(--ink);text-decoration:none}
 .bell-pop li a:hover{background:var(--hover)}
+.bell-pop li{display:flex;align-items:flex-start;gap:4px}
+.bell-pop li a{flex:1;min-width:0}
+.bell-pop li .btn{flex:none;min-height:32px;padding:2px 10px;font-size:13px;margin-top:8px}
 .bell-pop .dot{margin-top:6px;flex:none}
 .bell-pop .bt{font-weight:600;font-size:14px}
 .bell-pop .bs{font-size:13px;color:var(--mute)}
@@ -161,6 +164,17 @@ th,td{text-align:left;padding:8px 8px;border-bottom:1px solid var(--line);vertic
 th{font-weight:600;color:var(--mute);font-size:13px}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 td .btn{min-height:36px;padding:4px 10px;font-size:13px}
+
+/* to-do items */
+.todo-wrap{margin-bottom:28px}
+.todo-wrap[hidden]{display:none}
+.todo{list-style:none;margin:0;padding:0}
+.todo li{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}
+.todo li .tx{flex:1;min-width:0}
+.todo li .tx .small{margin-top:3px}
+.todo li.is-done b{text-decoration:line-through;color:var(--mute)}
+.todo-done{margin-top:10px}
+.todo-done summary{cursor:pointer;padding:6px 0}
 
 /* finance */
 .fin-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -312,6 +326,7 @@ svg .fo-ring{stroke:var(--obj);stroke-width:2.5}svg .fo-fill{fill:var(--obj)}svg
   <section class="view" id="v-task" hidden>
     <a class="back" href="#overview">Back to overview</a>
     <div class="sec-h"><h2 id="td-title"></h2><span class="small muted" id="td-sched"></span></div>
+    <div id="td-todo" class="todo-wrap" hidden></div>
     <div class="detail">
       <div><ul class="runs" id="td-runs"></ul></div>
       <div>

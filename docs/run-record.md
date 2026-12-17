@@ -50,6 +50,7 @@ db_write {
 | `file` | no | OneDrive path of the saved report, for reference. |
 | `error` | no | Error text, shown in red above the report. Use with `status: "error"` or `"warning"`. |
 | `attention` | no | Up to 5 `{text, url?}` items that need the user's attention (for example "DUO payment due 20 Dec"). Each shows in the dashboard's bell until the report is read. Without it, a new `ok` report from the inbox or social task shows its summary there. |
+| `items` | no | Action items the user can tick off: up to 30 `{id, title, action?, url?, due?}`. `id` is stable for the same matter across runs (letters, digits, `-`, `_`; for mail use `gmail-<threadId>`). `due` is `YYYY-MM-DD`. The dashboard shows them as a To do list with a Done button and lists open ones in the bell. See "Done items" below. |
 
 Document id: `<taskId>--` plus the UTC start time as `YYYYMMDDTHHMMZ`, for
 example `runs/market-open-report--20261216T1353Z`. A retry of the same run then
@@ -57,6 +58,29 @@ overwrites rather than duplicates.
 
 If the run fails partway, still try to write a record with `status: "error"`
 and the reason, so the dashboard shows a failure instead of a silent miss.
+
+## Done items
+
+When the user presses Done, the page writes `done/<taskId>--<itemId>`
+(`itemId` with any character outside `A-Za-z0-9_-` replaced by `_`, cut to 100):
+
+```json
+{"taskId": "daily-inbox-check", "itemId": "gmail-1884741318747958014",
+ "title": "Coinmerce: add tax details (DAC8)", "doneAt": "2026-12-17T18:50:00Z"}
+```
+
+Undo deletes the document. A task that writes `items` reads these before it
+reports:
+
+```
+db_query(slug, collection: "done", where: [{field: "taskId", op: "==", value: "<taskId>"}], limit: 1000)
+```
+
+and leaves out every item whose id is done, and also any item that is the same
+matter as a done item's `title` under another id (a reminder in a new mail
+thread), unless something material changed (new deadline, new amount, a reply
+that asks for something new); then it uses a new id. Done items are not repeated
+in `body` either.
 
 ## Task ids
 

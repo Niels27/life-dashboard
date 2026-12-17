@@ -18,6 +18,7 @@ Limits: 25,000 documents per database, 256 KiB per document.
 | `cache/plan`, `cache/cardio`, `cache/daily`, `cache/finance` | source file | the page, after reading OneDrive |
 | `ticks/<YYYY-MM-DD>` | day | the page (daily minimums checkboxes) |
 | `config/garmin` | (single) | Claude (id of the Garmin sync trigger) |
+| `done/<taskId>--<itemId>` | item | the page (Done button): `{taskId, itemId, title, doneAt}`; tasks read it, see run-record.md |
 | `config/seen` | (single) | the page: `{taskId: ISO time of the newest report read, "bill:YYYY-MM": ISO time the yearly-bills notice was dismissed}`, shared between devices |
 
 ## tasks/&lt;taskId&gt;
