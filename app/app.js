@@ -385,10 +385,10 @@ function renderTodo(t){
   if (!items.length) { el.innerHTML = ''; el.hidden = true; return; }
   el.hidden = false;
   const open = items.filter(x => !S.done[itemKey(t.id, x.id)]), done = items.filter(x => S.done[itemKey(t.id, x.id)]);
-  const li = (x, isDone) => `<li class="${isDone ? 'is-done' : ''}"><div class="tx"><b>${esc(x.title)}</b>${x.action ? `<div class="small">${esc(x.action)}</div>` : ''}<div class="small muted">${[dueText(x.due) && esc(dueText(x.due)), isHttps(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open</a>` : ''].filter(Boolean).join(' · ')}</div></div><button type="button" class="btn ${isDone ? '' : 'primary'}" data-item="${esc(x.id)}" data-done="${isDone ? '1' : ''}">${isDone ? 'Undo' : 'Done'}</button></li>`;
-  el.innerHTML = `<div class="sec-h"><h3>To do</h3><span class="small muted">From ${esc(fmtWhen(Date.parse(last.startedAt)))}. Done items are left out of the next report.</span></div>`
-    + (open.length ? `<ul class="todo">${open.map(x => li(x, false)).join('')}</ul>` : '<div class="empty">All done.</div>')
-    + (done.length ? `<details class="todo-done"><summary class="small muted">Done (${done.length})</summary><ul class="todo">${done.map(x => li(x, true)).join('')}</ul></details>` : '');
+  const li = (x, isDone) => `<li class="${isDone ? 'is-done' : ''}"><div class="tx"><b>${esc(x.title)}</b>${x.action ? `<div class="small">${esc(x.action)}</div>` : ''}<div class="small muted">${[dueText(x.due) && esc(dueText(x.due)), isHttps(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open</a>` : ''].filter(Boolean).join(' · ')}</div></div><button type="button" class="btn ${isDone ? '' : 'primary'}" data-item="${esc(x.id)}" data-done="${isDone ? '1' : ''}">${isDone ? 'Undo' : 'Got it'}</button></li>`;
+  el.innerHTML = `<div class="sec-h"><h3>To do</h3><span class="small muted">From ${esc(fmtWhen(Date.parse(last.startedAt)))}. Items you mark Got it are left out of the next report.</span></div>`
+    + (open.length ? `<ul class="todo">${open.map(x => li(x, false)).join('')}</ul>` : '<div class="empty">Nothing left to do.</div>')
+    + (done.length ? `<details class="todo-done"><summary class="small muted">Got it (${done.length})</summary><ul class="todo">${done.map(x => li(x, true)).join('')}</ul></details>` : '');
 }
 async function setDone(taskId, item, on){
   if (!S.db) return;
@@ -1596,7 +1596,7 @@ function renderBell(){
   $('#bell').setAttribute('aria-label', items.length ? `Notifications, ${items.length} need attention` : 'Notifications, nothing needs attention');
   const pop = $('#bell-pop'); if (pop.hidden) return;
   pop.innerHTML = `<div class="bp-h"><b>Needs attention</b>${items.some(i => i.level !== 'bad') ? '<button type="button" class="linkish" id="bell-read">Mark all read</button>' : ''}</div>`
-    + (items.length ? `<ul>${items.map(i => `<li><a href="${esc(i.href)}"${i.seenKey ? ` data-seen="${esc(i.seenKey)}"` : ''}${i.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}><span class="dot ${i.level === 'bad' ? 's-error' : i.level === 'warn' ? 's-warn' : 's-ok'}"></span><span><span class="bt">${esc(i.title)}</span><span class="bs" style="display:block">${esc(i.text)}</span>${i.at ? `<span class="bs">${esc(fmtWhen(i.at))}</span>` : ''}</span></a>${i.doneId ? `<button type="button" class="btn" data-item="${esc(i.doneId)}" data-task="${esc(i.doneTask)}">Done</button>` : ''}</li>`).join('')}</ul>` : '<div class="empty">Nothing needs your attention.</div>');
+    + (items.length ? `<ul>${items.map(i => `<li><a href="${esc(i.href)}"${i.seenKey ? ` data-seen="${esc(i.seenKey)}"` : ''}${i.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}><span class="dot ${i.level === 'bad' ? 's-error' : i.level === 'warn' ? 's-warn' : 's-ok'}"></span><span><span class="bt">${esc(i.title)}</span><span class="bs" style="display:block">${esc(i.text)}</span>${i.at ? `<span class="bs">${esc(fmtWhen(i.at))}</span>` : ''}</span></a>${i.doneId ? `<button type="button" class="btn" data-item="${esc(i.doneId)}" data-task="${esc(i.doneTask)}">Got it</button>` : ''}</li>`).join('')}</ul>` : '<div class="empty">Nothing needs your attention.</div>');
 }
 function closeBell(){ const p = $('#bell-pop'); if (!p.hidden) { p.hidden = true; $('#bell').setAttribute('aria-expanded', 'false'); } }
 $('#bell').addEventListener('click', e => {

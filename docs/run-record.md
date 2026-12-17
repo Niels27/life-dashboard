@@ -61,7 +61,7 @@ and the reason, so the dashboard shows a failure instead of a silent miss.
 
 ## Done items
 
-When the user presses Done, the page writes `done/<taskId>--<itemId>`
+When the user presses Got it, the page writes `done/<taskId>--<itemId>`
 (`itemId` with any character outside `A-Za-z0-9_-` replaced by `_`, cut to 100):
 
 ```json
