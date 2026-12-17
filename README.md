@@ -12,6 +12,7 @@ Private personal dashboard, published as a Claude artifact with its own database
   and next run and a one-line result, a quick daily weigh-in form, and links to
   other Claude pages.
 - **Task detail** (`#task-<id>`): every reported run, with the full report rendered.
+- **Fitness** edits: sets, reps, weights, order and main exercise can be changed and saved back into `workouts.json` (see docs/data-model.md).
 - **Finance** (`#finance`): read-only view of the finance spreadsheet in OneDrive (see docs/data-model.md). Upcoming yearly bills also show in the bell.
 - **Inbox** (`#inbox`) and **Social** (`#social`): the inbox/calendar and social-events reports in the same view, as tabs.
 - **Bell** in the header: failed or missed tasks, unread inbox and social reports, and `attention` items from run records.
@@ -40,5 +41,5 @@ Editing task prompts and schedules stays in Claude chat.
 Publish `app/index.html`, `app/app.js` and the files in `app/vendor/` to the
 artifact above (claude-artifacts `publish_files`, keeping the paths relative to
 `app/`). Capabilities: `{db: {rules: [{path: "", read: "admin", write: "admin"}]},
-mcp: [{server: "Microsoft 365", tools: ["read_resource"]}]}`; the viewer asks once
+mcp: [{server: "Microsoft 365", tools: ["read_resource", "sharepoint_update_file"]}, {server: "Claude Code Remote", tools: ["fire_trigger"]}]}`; the viewer asks once
 before the page may use the connector.

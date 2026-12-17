@@ -751,14 +751,16 @@ function itemLine(P, it){
   if (it.type === 'sport') return {kind: 'Sport', text: it.text, sub: it.time || ''};
   return {kind: 'Rest', text: it.text || 'Rest', sub: ''};
 }
-function exRow(P, item){
+function exRow(P, item, sKey, id, used){
   const ex = P.exercises?.[item.ex] || {name: item.ex};
   const alts = Array.isArray(ex.alternatives) ? ex.alternatives : [], cues = Array.isArray(ex.cues) ? ex.cues : [];
-  return `<div class="ex"><button class="fig-box" type="button" data-zoom aria-pressed="false" aria-label="Enlarge the drawing">${figThumb(ex.figure) || '<span class="small muted" style="display:block;padding:20px 4px">No drawing</span>'}</button>
-    <div class="ti"><span class="nm">${esc((item.label ? item.label + '. ' : '') + (ex.name || item.ex))}</span>${ex.muscles ? `<div class="small muted">${esc(ex.muscles)}</div>` : ''}</div>
-    <div class="sw">${esc(item.sets || '')}<small>${esc(item.weight || '')}</small></div>
+  const ed = sKey && planEditable(), nm = (item.label ? item.label + '. ' : '') + (ex.name || item.ex);
+  const usedIn = (used?.[item.ex] || []).length > 1 ? ` (also changes it in ${used[item.ex].filter(t => t !== P.sessions?.[sKey]?.title).join(', ')})` : '';
+  return `<div class="ex"${sKey ? ` data-s="${esc(sKey)}" data-id="${esc(id)}"` : ''}><button class="fig-box" type="button" data-zoom aria-pressed="false" aria-label="Enlarge the drawing">${figThumb(ex.figure) || '<span class="small muted" style="display:block;padding:20px 4px">No drawing</span>'}</button>
+    <div class="ti">${ed ? `<button type="button" class="drag" aria-label="Move ${esc(nm)}: drag, or use the arrow keys"><svg viewBox="0 0 12 18" width="12" height="18" aria-hidden="true"><g fill="currentColor"><circle cx="3" cy="3" r="1.6"/><circle cx="9" cy="3" r="1.6"/><circle cx="3" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="3" cy="15" r="1.6"/><circle cx="9" cy="15" r="1.6"/></g></svg></button>` : ''}<span class="nm">${esc(nm)}</span>${ex.muscles ? `<div class="small muted">${esc(ex.muscles)}</div>` : ''}</div>
+    ${ed ? `<div class="sw ed-sw"><input class="ed" data-f="sets" value="${esc(item.sets || '')}" aria-label="Sets and reps, ${esc(nm)}" placeholder="Sets x reps" size="${Math.max(6, String(item.sets || '').length)}"><input class="ed small-ed" data-f="weight" value="${esc(item.weight || '')}" aria-label="Weight, ${esc(nm)}" placeholder="Weight" size="${Math.max(6, String(item.weight || '').length)}"></div>` : `<div class="sw">${esc(item.sets || '')}<small>${esc(item.weight || '')}</small></div>`}
     ${item.notes ? `<div class="nt">${esc(item.notes)}</div>` : ''}
-    ${cues.length || alts.length ? `<details><summary>How to do it${alts.length ? ` and ${alts.length} ${alts.length === 1 ? 'alternative' : 'alternatives'}` : ''}</summary>${cues.length ? `<ul>${cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}${alts.length ? `<div class="alts">${alts.map(a => `<div class="alt">${figOk(a.figure) ? `<button class="fig-box" type="button" data-zoom aria-pressed="false" aria-label="Enlarge the drawing">${figThumb(a.figure, 'fig')}</button>` : ''}<div><b>${esc(a.name)}</b><div class="small muted">${esc(a.why || '')}</div></div></div>`).join('')}</div>` : ''}</details>` : ''}
+    ${cues.length || alts.length ? `<details><summary>How to do it${alts.length ? ` and ${alts.length} ${alts.length === 1 ? 'alternative' : 'alternatives'}` : ''}</summary>${cues.length ? `<ul>${cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}${alts.length ? `<div class="alts">${alts.map(a => `<div class="alt">${figOk(a.figure) ? `<button class="fig-box" type="button" data-zoom aria-pressed="false" aria-label="Enlarge the drawing">${figThumb(a.figure, 'fig')}</button>` : ''}<div><b>${esc(a.name)}</b><div class="small muted">${esc(a.why || '')}</div></div>${ed ? `<button type="button" class="mk-main" data-ex="${esc(item.ex)}" data-alt="${esc(a.name)}" title="Swap with ${esc(ex.name || item.ex)}${esc(usedIn)}">Make main</button>` : ''}</div>`).join('')}</div>` : ''}</details>` : ''}
   </div>`;
 }
 const tickLi = (k, label, sub, tk) => `<li><input type="checkbox" id="tk-${esc(k)}" data-tick="${esc(k)}"${tk[k] ? ' checked' : ''}><label for="tk-${esc(k)}">${esc(label)}${sub ? `<span>${esc(sub)}</span>` : ''}</label></li>`;
@@ -773,10 +775,287 @@ function doneItems(P, todayItems){
   for (const [k, n] of sports) out.push({key: 'a-' + k.replace(/[^a-z0-9]+/g, '-'), label: n, planned: todayItems.some(i => i.type === 'sport' && String(i.text || '').toLowerCase().startsWith(k))});
   return out;
 }
+/* ---------- plan editing (writes workouts.json in OneDrive) ---------- */
+/* Edits are kept as a list of operations (in localStorage until saved). Saving reads the file again, applies the
+   operations to that fresh copy, rewrites only the changed blocks in the file's own hand-made layout, bumps
+   meta.version and meta.date, and writes it back with the file's version as a check. */
+const PLAN_DRIVE = '17DCB4DD624545F0';
+const PLAN_ITEM = '17DCB4DD624545F0!sf653a71cd2114ac98e9a1a088458661a';
+/* JSON parser that records where each value sits in the text. */
+function jsonSpans(text){
+  let i = 0;
+  const ws = () => { while (i < text.length && ' \t\r\n'.includes(text[i])) i++; };
+  const str = () => { const s = i; i++; while (text[i] !== '"') { if (text[i] === '\\') i++; i++; if (i >= text.length) throw new Error('bad string'); } i++; return JSON.parse(text.slice(s, i)); };
+  function val(){
+    ws(); const s = i, c = text[i];
+    if (c === '{') {
+      i++; const kids = {}; ws();
+      if (text[i] === '}') { i++; return {s, e: i, kids}; }
+      for (;;) { ws(); const k = str(); ws(); if (text[i] !== ':') throw new Error('expected :'); i++; kids[k] = val(); ws(); if (text[i] === ',') { i++; continue; } if (text[i] === '}') { i++; break; } throw new Error('expected , or }'); }
+      return {s, e: i, kids};
+    }
+    if (c === '[') {
+      i++; const kids = []; ws();
+      if (text[i] === ']') { i++; return {s, e: i, kids}; }
+      for (;;) { kids.push(val()); ws(); if (text[i] === ',') { i++; continue; } if (text[i] === ']') { i++; break; } throw new Error('expected , or ]'); }
+      return {s, e: i, kids};
+    }
+    if (c === '"') { str(); return {s, e: i}; }
+    const m = /^-?\d+(\.\d+)?([eE][+-]?\d+)?|^true|^false|^null/.exec(text.slice(i, i + 40));
+    if (!m) throw new Error('bad value at ' + i);
+    i += m[0].length; return {s, e: i};
+  }
+  const root = val(); ws();
+  if (i !== text.length) throw new Error('trailing text');
+  return root;
+}
+const spanAt = (root, path) => path.reduce((n, k) => n && n.kids ? n.kids[k] : undefined, root);
+const isPrim = v => v === null || typeof v !== 'object';
+function inlineJson(v){
+  if (Array.isArray(v)) return '[' + v.map(inlineJson).join(', ') + ']';
+  if (v && typeof v === 'object') { const ks = Object.keys(v); return ks.length ? '{ ' + ks.map(k => JSON.stringify(k) + ': ' + inlineJson(v[k])).join(', ') + ' }' : '{}'; }
+  return JSON.stringify(v);
+}
+const lineIndent = (text, pos) => { const ls = text.lastIndexOf('\n', pos - 1) + 1; return /^ */.exec(text.slice(ls))[0]; };
+/* The file's layout: one object per line in item and alternative lists. */
+function fmtList(arr, ind){
+  return arr.length ? '[\n' + arr.map(x => ind + '  ' + inlineJson(x)).join(',\n') + '\n' + ind + ']' : '[]';
+}
+/* Exercise layout: the leading plain fields on one line, then one line per other field; lists of objects one per line. */
+function fmtExercise(ex, ind){
+  const ks = Object.keys(ex), lines = [];
+  let j = 0; const head = [];
+  while (j < ks.length && isPrim(ex[ks[j]])) { head.push(JSON.stringify(ks[j]) + ': ' + JSON.stringify(ex[ks[j]])); j++; }
+  if (head.length) lines.push(head.join(', '));
+  for (; j < ks.length; j++) {
+    const k = ks[j], v = ex[k];
+    lines.push(JSON.stringify(k) + ': ' + (Array.isArray(v) && v.some(x => x && typeof x === 'object') ? fmtList(v, ind + '  ') : inlineJson(v)));
+  }
+  return '{\n' + lines.map(l => ind + '  ' + l).join(',\n') + '\n' + ind + '}';
+}
+function reindented(v, ind){ return JSON.stringify(v, null, 2).replace(/\n/g, '\n' + ind); }
+/* Item ids: the exercise key, with #2, #3 for repeats within one session. */
+function itemIds(items){
+  const n = {};
+  return items.map(it => { const k = String(it.ex || it.label || '?'); n[k] = (n[k] || 0) + 1; return n[k] > 1 ? k + '#' + n[k] : k; });
+}
+/* Labels after a reorder: numbers in the new order; a superset pair (3a, 3b) keeps its letters while it stays together. */
+function relabel(items){
+  const before = items.map(it => String(it.label || ''));
+  const pre = items.map(it => /^(\d+)([a-z])$/i.exec(String(it.label || '')));
+  let n = 0;
+  for (let j = 0; j < items.length; j++) {
+    const m = pre[j], pm = j > 0 ? pre[j - 1] : null, nm = pre[j + 1];
+    const contPrev = m && pm && pm[1] === m[1];
+    if (contPrev) { const prevL = String(items[j - 1].label); items[j].label = n + String.fromCharCode(prevL.charCodeAt(prevL.length - 1) + 1); continue; }
+    n++;
+    items[j].label = m && nm && nm[1] === m[1] ? n + 'a' : String(n);
+  }
+  // Notes that point at another exercise ("Superset with 3a", "#6") follow the new labels.
+  const map = new Map(before.map((l, j) => [l, items[j].label]).filter(([o, nw]) => o && o !== nw));
+  if (map.size) for (const it of items) if (typeof it.notes === 'string') it.notes = it.notes.replace(/(#|with )(\d+[a-z]?)\b/gi, (w, p, l) => map.has(l) ? p + map.get(l) : w);
+}
+function applyPlanOps(P, ops){
+  const touched = {sessions: new Set(), exercises: new Set()}, errors = [];
+  for (const op of ops) {
+    if (op.t === 'set' || op.t === 'order') {
+      const s = P.sessions?.[op.s]; const items = s && Array.isArray(s.items) ? s.items : null;
+      if (!items) { errors.push(`session "${op.s}" is no longer in the plan`); continue; }
+      const ids = itemIds(items);
+      if (op.t === 'set') {
+        const j = ids.indexOf(op.id);
+        if (j < 0) { errors.push(`${op.id} is no longer in ${s.title || op.s}`); continue; }
+        if (items[j][op.f] === op.v) continue;
+        items[j][op.f] = op.v; touched.sessions.add(op.s);
+      } else {
+        const byId = new Map(ids.map((id, j) => [id, items[j]]));
+        const next = op.ids.filter(id => byId.has(id)).map(id => byId.get(id));
+        for (const [id, it] of byId) if (!op.ids.includes(id)) next.push(it);
+        if (next.every((it, j) => it === items[j])) continue;
+        s.items = next; relabel(s.items); touched.sessions.add(op.s);
+      }
+    } else if (op.t === 'swap') {
+      const ex = P.exercises?.[op.ex], alts = ex && Array.isArray(ex.alternatives) ? ex.alternatives : null;
+      const ai = alts ? alts.findIndex(a => a && a.name === op.alt) : -1;
+      if (ai < 0) { errors.push(`"${op.alt}" is no longer an alternative of ${ex?.name || op.ex}`); continue; }
+      const alt = alts[ai];
+      const demoted = {name: ex.name, figure: ex.figure, why: ex.why || 'Previous main exercise'};
+      if (Array.isArray(ex.cues) && ex.cues.length) demoted.cues = ex.cues;
+      const nx = {};
+      for (const k of Object.keys(ex)) {
+        if (k === 'name') nx.name = alt.name;
+        else if (k === 'figure') nx.figure = alt.figure ?? ex.figure;
+        else if (k === 'why') continue;
+        else if (k === 'cues') nx.cues = Array.isArray(alt.cues) ? alt.cues : [];
+        else if (k === 'alternatives') nx.alternatives = alts.map((a, j) => j === ai ? demoted : a);
+        else nx[k] = ex[k];
+        if (k === 'muscles' && alt.why && alt.why !== 'Previous main exercise') nx.why = alt.why;
+      }
+      if (alt.why && alt.why !== 'Previous main exercise' && !('why' in nx)) nx.why = alt.why;
+      P.exercises[op.ex] = nx; touched.exercises.add(op.ex);
+    }
+  }
+  return {P, touched, errors};
+}
+/* Rewrites only the touched blocks of the file text, plus meta.version and meta.date. */
+function patchPlanText(text, P, touched){
+  const reps = [];
+  const root = jsonSpans(text);
+  for (const s of touched.sessions) {
+    const sp = spanAt(root, ['sessions', s, 'items']); if (!sp) throw new Error('items of ' + s + ' not found');
+    const ind = lineIndent(text, sp.s), old = text.slice(sp.s, sp.e), orig = JSON.parse(old);
+    reps.push([sp.s, sp.e, fmtList(orig, ind) === old ? fmtList(P.sessions[s].items, ind) : reindented(P.sessions[s].items, ind)]);
+  }
+  for (const k of touched.exercises) {
+    const sp = spanAt(root, ['exercises', k]); if (!sp) throw new Error('exercise ' + k + ' not found');
+    const ind = lineIndent(text, sp.s), old = text.slice(sp.s, sp.e), orig = JSON.parse(old);
+    reps.push([sp.s, sp.e, fmtExercise(orig, ind) === old ? fmtExercise(P.exercises[k], ind) : reindented(P.exercises[k], ind)]);
+  }
+  const v = spanAt(root, ['meta', 'version']), d = spanAt(root, ['meta', 'date']);
+  if (v) { const n = Number(text.slice(v.s, v.e)); if (Number.isFinite(n)) reps.push([v.s, v.e, String(n + 1)]); }
+  if (d) reps.push([d.s, d.e, JSON.stringify(localISO())]);
+  reps.sort((a, b) => b[0] - a[0]);
+  let out = text;
+  for (const [s, e, r] of reps) out = out.slice(0, s) + r + out.slice(e);
+  return out;
+}
+
+S.planOps = Array.isArray(store.get('ld.planOps', null)) ? store.get('ld.planOps', []) : [];
+let planMsg = null; // {cls, text} shown in the plan bar
+let viewMemo = null;
+function planView(){
+  if (!S.plan) return null;
+  const sig = (S.cache.plan?.sig || '') + '|' + S.src.plan?.readAt + '|' + JSON.stringify(S.planOps);
+  if (viewMemo && viewMemo.sig === sig && viewMemo.base === S.plan) return viewMemo.P;
+  const P = S.planOps.length ? applyPlanOps(structuredClone(S.plan), S.planOps).P : S.plan;
+  viewMemo = {sig, base: S.plan, P};
+  return P;
+}
+const planEditable = () => !!S.mcp;
+function savePlanOps(){ store.set('ld.planOps', S.planOps); }
+function opSet(s, id, f, v){
+  S.planOps = S.planOps.filter(o => !(o.t === 'set' && o.s === s && o.id === id && o.f === f));
+  const base = S.plan?.sessions?.[s]?.items, ids = base ? itemIds(base) : [], j = ids.indexOf(id);
+  if (!(j >= 0 && (base[j][f] ?? '') === v)) S.planOps.push({t: 'set', s, id, f, v});
+  savePlanOps();
+}
+function opOrder(s, ids){
+  S.planOps = S.planOps.filter(o => !(o.t === 'order' && o.s === s));
+  const base = S.plan?.sessions?.[s]?.items;
+  if (!(base && itemIds(base).join('|') === ids.join('|'))) S.planOps.push({t: 'order', s, ids});
+  savePlanOps();
+}
+function opSwap(ex, alt){
+  S.planOps.push({t: 'swap', ex, alt});
+  const P = applyPlanOps(structuredClone(S.plan), S.planOps).P;
+  if (JSON.stringify(P.exercises?.[ex]) === JSON.stringify(S.plan.exercises?.[ex])) S.planOps = S.planOps.filter(o => !(o.t === 'swap' && o.ex === ex));
+  savePlanOps();
+}
+function planBar(){
+  const n = S.planOps.length;
+  if (!n && !planMsg) return '';
+  return `<div class="plan-bar" role="status">${n ? `<span><b>${n} unsaved ${n === 1 ? 'change' : 'changes'}</b> to the plan</span>` : ''}${planMsg ? `<span class="${planMsg.cls || ''}">${esc(planMsg.text)}</span>` : ''}${n ? `<span class="pb-btns"><button type="button" class="btn" id="plan-discard">Discard</button><button type="button" class="btn primary" id="plan-save">Save to OneDrive</button></span>` : ''}</div>`;
+}
+function updatePlanBar(){ const h = $('#plan-bar-host'); if (h) h.innerHTML = planBar(); }
+/* Reads workouts.json with its version and item id when the connector gives them. */
+async function readPlanFile(){
+  let text = null, version = null, itemId = null;
+  try {
+    const r = await S.mcp.callTool(MS, 'read_resource', {uri: OD_ROOT + 'workouts.json?as=file'}, {cache: false});
+    for (const b of (r.content || [])) {
+      if (b.type === 'text') { try { const j = JSON.parse(b.text); if (j?.file?.version) version = String(j.file.version); } catch {} const m = /file:\/\/\/[^/\s]+\/([^/\s?#\]]*![^/\s?#\]]+)/.exec(b.text || ''); if (m) itemId = decodeURIComponent(m[1]); }
+      const res = b.resource || (b.type === 'resource' ? b : null);
+      if (res) {
+        const m = /file:\/\/\/[^/]+\/([^/?#]*![^/?#]+)/.exec(res.uri || ''); if (m) itemId = decodeURIComponent(m[1]);
+        if (typeof res.text === 'string') text = res.text;
+        else if (typeof res.blob === 'string') { try { text = new TextDecoder().decode(Uint8Array.from(atob(res.blob), c => c.charCodeAt(0))); } catch {} }
+      }
+    }
+    if (!version && r.payload?.file?.version) version = String(r.payload.file.version);
+  } catch {}
+  if (text != null) { try { JSON.parse(text); } catch { text = null; } }
+  if (text == null) { text = await readOd('workouts.json'); version = null; }
+  return {text, version, itemId: itemId || PLAN_ITEM};
+}
+let planSaving = false;
+async function savePlan(){
+  if (planSaving || !S.mcp || !S.planOps.length) return;
+  planSaving = true; planMsg = {text: 'Saving'}; updatePlanBar();
+  const b = $('#plan-save'); if (b) b.disabled = true;
+  try {
+    const f = await readPlanFile();
+    const fresh = JSON.parse(f.text);
+    const r = applyPlanOps(fresh, S.planOps);
+    if (r.errors.length) throw {code: 'apply', message: r.errors.join('; ')};
+    if (!r.touched.sessions.size && !r.touched.exercises.size) { S.planOps = []; savePlanOps(); planMsg = {text: 'The file already has these values.'}; return; }
+    const out = patchPlanText(f.text, r.P, r.touched);
+    JSON.parse(out);
+    if (!f.version) { const again = await readOd('workouts.json'); if (hashStr(again) !== hashStr(f.text)) throw {code: 'conflict'}; }
+    await S.mcp.callTool(MS, 'sharepoint_update_file', {driveId: PLAN_DRIVE, itemId: f.itemId, content: out, ...(f.version ? {ifVersion: f.version} : {})});
+    const plan = JSON.parse(out), readAt = new Date().toISOString();
+    S.plan = plan; S.src.plan = {readAt}; S.planOps = []; savePlanOps();
+    if (S.db) { try { await S.db.doc('cache/plan').set({sig: hashStr(out), readAt, plan}); } catch {} }
+    planMsg = {cls: 'ok', text: `Saved to OneDrive at ${fmtTime(Date.now())}, workouts.json version ${plan.meta?.version ?? '?'}.`};
+  } catch (e) {
+    const m = String(e?.message || '');
+    planMsg = {cls: 'err', text: e?.code === 'apply' ? 'Not saved: the plan file changed and some edits no longer fit (' + m + '). Discard them or adjust and save again.'
+      : e?.code === 'conflict' || /version|conflict|412|precondition|changed since/i.test(m) ? 'Not saved: workouts.json changed at the same moment. Press Save again; your edits are applied to the newest version.'
+      : /not_in_manifest|approval|consent|denied|forbidden|403/i.test((e?.code || '') + m) ? 'Not saved: writing to OneDrive was not allowed. Allow the Microsoft 365 write access for this page when asked, then save again.'
+      : 'Not saved: ' + mcpErrText(e).replace(/^Could not read OneDrive/, 'OneDrive refused the write') + '.'};
+  } finally {
+    planSaving = false;
+    $('#fit')._key = null; renderPlan();
+  }
+}
+/* Drag to reorder (pointer events, so it works with touch), arrow keys on the handle as the keyboard way. */
+let drag = null;
+function rowIds(list){ return [...list.querySelectorAll(':scope > .ex')].map(r => r.dataset.id); }
+function commitOrder(list){
+  const s = list.dataset.s, ids = rowIds(list);
+  const cur = itemIds(planView().sessions[s].items);
+  if (ids.join('|') === cur.join('|')) return;
+  opOrder(s, ids); planMsg = null; $('#fit')._key = null; renderPlan();
+}
+$('#fit').addEventListener('pointerdown', e => {
+  const h = e.target.closest('.drag'); if (!h || e.button !== 0) return;
+  const row = h.closest('.ex'), list = row?.parentElement; if (!list?.dataset.s) return;
+  e.preventDefault(); h.setPointerCapture(e.pointerId);
+  drag = {h, row, list, id: e.pointerId, timer: null, y: e.clientY};
+  row.classList.add('dragging');
+  drag.timer = setInterval(() => { if (!drag) return; if (drag.y < 70) window.scrollBy(0, -12); else if (drag.y > innerHeight - 70) window.scrollBy(0, 12); }, 30);
+});
+$('#fit').addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.y = e.clientY;
+  const others = [...drag.list.querySelectorAll(':scope > .ex')].filter(r => r !== drag.row);
+  const before = others.find(r => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+  if (before) { if (drag.row.nextElementSibling !== before) drag.list.insertBefore(drag.row, before); }
+  else if (drag.list.lastElementChild !== drag.row) drag.list.appendChild(drag.row);
+});
+function endDrag(e){
+  if (!drag || (e && e.pointerId !== drag.id)) return;
+  const {row, list, timer} = drag; clearInterval(timer); drag = null;
+  row.classList.remove('dragging');
+  commitOrder(list);
+}
+$('#fit').addEventListener('pointerup', endDrag);
+$('#fit').addEventListener('pointercancel', endDrag);
+$('#fit').addEventListener('keydown', e => {
+  const h = e.target.closest('.drag'); if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const row = h.closest('.ex'), list = row.parentElement;
+  if (e.key === 'ArrowUp' && row.previousElementSibling) list.insertBefore(row, row.previousElementSibling);
+  else if (e.key === 'ArrowDown' && row.nextElementSibling) list.insertBefore(row.nextElementSibling, row);
+  else return;
+  const id = row.dataset.id, s = list.dataset.s;
+  commitOrder(list);
+  document.querySelector(`#fit .ex-list[data-s="${CSS.escape(s)}"] .ex[data-id="${CSS.escape(id)}"] .drag`)?.focus();
+});
+const planKey = () => [S.cache.plan?.sig || (S.plan ? JSON.stringify(S.plan).length : 0), planDay, S.src.plan?.readAt, S.src.plan?.err, S.loaded.plan, localISO(), JSON.stringify(S.planOps), !!S.mcp].join('|');
 function renderPlan(){
   const el = $('#fit');
-  const P = S.plan;
-  const key = [S.cache.plan?.sig || (P ? JSON.stringify(P).length : 0), planDay, S.src.plan?.readAt, S.src.plan?.err, S.loaded.plan, localISO()].join('|');
+  const P = planView();
+  const key = planKey();
   if (el._key === key && el.childElementCount) return;
   el._key = key;
   if (!P) {
@@ -795,6 +1074,8 @@ function renderPlan(){
   const selItems = dayItems(planDay);
   const sessions = selItems.filter(i => i.type === 'session' && P.sessions?.[i.ref]);
   const daysUntil = d => Math.round((dayMs(d) - dayMs(localISO())) / DAY);
+  const used = {};
+  for (const s of Object.values(P.sessions || {})) for (const it of s.items || []) (used[it.ex] = used[it.ex] || []).includes(s.title) || used[it.ex].push(s.title);
   el.innerHTML = `<div class="sec-h"><h2>Fitness plan</h2><span class="small muted">${esc(srcLine('plan', `workouts.json version ${P.meta?.version ?? '?'}, ${P.meta?.date ? fmtDay(dayMs(P.meta.date), {day:'numeric', month:'short', year:'numeric'}) : ''}`))}</span><button class="btn" type="button" id="p-refresh">Refresh</button></div>
   <div class="cols3">
     <div class="a-plan">
@@ -823,9 +1104,10 @@ function renderPlan(){
   <div class="days" role="group" aria-label="Day">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => `<button type="button" data-day="${d}" aria-pressed="${d === planDay}" class="${d === today ? 'today' : ''}"><b>${esc(d)}${d === today ? ', today' : ''}</b>${esc(dayItems(d).map(i => itemLine(P, i).kind === 'Strength' ? (P.sessions?.[i.ref]?.title || i.ref).split(' ')[0] : itemLine(P, i).kind).join(', '))}</button>`).join('')}</div>
   <h3 style="margin-bottom:8px">${esc(DNAMES[planDay])}</h3>
   <ul class="plan-items">${selItems.map(it => { const l = itemLine(P, it); return `<li><span class="kind">${esc(l.kind)}</span><b>${esc(l.text)}</b>${l.sub ? `<div class="small muted">${esc(l.sub)}</div>` : ''}</li>`; }).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
-  ${sessions.map(i => { const s = P.sessions[i.ref]; return `<div style="margin-top:24px"><div class="sec-h" style="margin-bottom:6px"><h3>${esc(s.title)}</h3><span class="small muted">${esc(s.duration || '')}</span></div>${s.warmup ? `<p class="small" style="margin:0 0 8px"><b>Warm-up:</b> ${esc(s.warmup)}</p>` : ''}${(s.items || []).map(it => exRow(P, it)).join('')}${s.after ? `<p class="small muted" style="margin:8px 0 0">${esc(s.after)}</p>` : ''}</div>`; }).join('')}
+  ${sessions.map(i => { const s = P.sessions[i.ref]; return `<div style="margin-top:24px"><div class="sec-h" style="margin-bottom:6px"><h3>${esc(s.title)}</h3><span class="small muted">${esc(s.duration || '')}</span></div>${s.warmup ? `<p class="small" style="margin:0 0 8px"><b>Warm-up:</b> ${esc(s.warmup)}</p>` : ''}<div class="ex-list" data-s="${esc(i.ref)}">${(s.items || []).map((it, j, arr) => exRow(P, it, i.ref, itemIds(arr)[j], used)).join('')}</div>${s.after ? `<p class="small muted" style="margin:8px 0 0">${esc(s.after)}</p>` : ''}</div>`; }).join('')}
   ${P.targets_12_weeks?.rows?.length ? `<div class="sec-h band-gap"><h2>Targets by ${esc(P.targets_12_weeks.by || '')}</h2></div><div class="scroll"><table class="stack"><thead><tr><th>Measure</th><th>Baseline</th><th>Target</th></tr></thead><tbody>${P.targets_12_weeks.rows.map(r => `<tr><td>${esc(r.measure)}</td><td>${esc(r.baseline)}</td><td>${esc(r.target)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-  <p class="small muted" style="margin-top:28px">Read-only. Plan changes go through your coaching chat and the Claude Code session in the health folder, which edits workouts.json; this tab picks them up on the next refresh.</p>`;
+  <p class="small muted" style="margin-top:28px">${planEditable() ? 'Sets, reps and weights can be edited in place, exercises dragged by the handle, and an alternative made the main exercise. Changes stay on this device until you save; saving writes workouts.json in OneDrive and raises its version. Bigger plan changes still go through your coaching chat.' : 'Read-only here: editing needs the Microsoft 365 connector.'}</p>
+  <div id="plan-bar-host">${planBar()}</div>`;
   watchFigures(el);
 }
 /* Drawings loop while on screen (closed "alternatives" panels and hidden tabs are not on screen). */
@@ -842,6 +1124,7 @@ function watchFigures(root){
   figIO.disconnect();
   for (const svg of root.querySelectorAll('svg[data-fig]')) figIO.observe(svg);
 }
+function el_fitReset(){ $('#fit')._key = null; renderPlan(); }
 function tickStamp(){
   const at = S.ticks[localISO()]?.updatedAt;
   return at && !isNaN(Date.parse(at)) ? '(last saved ' + fmtTime(Date.parse(at)) + ')' : '';
@@ -849,6 +1132,10 @@ function tickStamp(){
 $('#fit').addEventListener('click', e => {
   const d = e.target.closest('button[data-day]'); if (d) { planDay = d.dataset.day; renderPlan(); document.querySelector('#fit .days').scrollIntoView({block: 'nearest'}); return; }
   if (e.target.closest('#p-refresh')) { loadOneDrive(true); return; }
+  if (e.target.closest('#plan-save')) { savePlan(); return; }
+  if (e.target.closest('#plan-discard')) { S.planOps = []; savePlanOps(); planMsg = null; el_fitReset(); return; }
+  const mk = e.target.closest('.mk-main');
+  if (mk) { opSwap(mk.dataset.ex, mk.dataset.alt); planMsg = null; el_fitReset(); return; }
   const z = e.target.closest('[data-zoom]');
   if (z) {
     const host = z.closest('.alt') || z.closest('.ex'); if (!host) return;
@@ -857,6 +1144,11 @@ $('#fit').addEventListener('click', e => {
     const svg = z.querySelector('svg[data-fig]');
     if (svg && window.Figures && reduceMotion.matches) { if (on) window.Figures.animate(svg); else window.Figures.stop(svg); }
   }
+});
+$('#fit').addEventListener('input', e => {
+  const i = e.target.closest('input.ed'); if (!i) return;
+  const row = i.closest('.ex'); opSet(row.dataset.s, row.dataset.id, i.dataset.f, i.value.trim());
+  planMsg = null; updatePlanBar(); $('#fit')._key = planKey();
 });
 $('#fit').addEventListener('change', async e => {
   const c = e.target.closest('input[data-tick]'); if (!c || !S.db) return;

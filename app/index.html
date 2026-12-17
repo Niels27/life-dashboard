@@ -165,6 +165,25 @@ th{font-weight:600;color:var(--mute);font-size:13px}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 td .btn{min-height:36px;padding:4px 10px;font-size:13px}
 
+/* plan editing */
+.ex .drag{display:inline-flex;align-items:center;justify-content:center;width:28px;height:32px;margin:-6px 4px -6px -6px;vertical-align:middle;border:0;background:none;color:var(--mute);cursor:grab;touch-action:none;border-radius:6px}
+.ex .drag:hover,.ex .drag:focus-visible{background:var(--hover);color:var(--ink)}
+.ex.dragging{background:var(--panel);box-shadow:0 6px 20px rgba(0,0,0,.18);border-radius:10px;position:relative;z-index:2}
+.ex.dragging .drag{cursor:grabbing}
+.ed-sw{display:flex;flex-direction:column;align-items:flex-end;gap:2px;margin-right:-6px}
+.ed-sw input.ed{display:block;width:auto;min-height:0;margin:0;font:inherit;font-variant-numeric:tabular-nums;text-align:right;color:var(--ink);background:transparent;border:1px solid transparent;border-radius:6px;padding:2px 6px;min-width:0;max-width:16em}
+.ed-sw input.ed.small-ed{font-size:13px;color:var(--mute)}
+.ed-sw input.ed:hover{border-color:var(--line)}
+.ed-sw input.ed:focus{border-color:var(--blue);outline:none;background:var(--bg);color:var(--ink)}
+.alt{position:relative}
+.mk-main{align-self:flex-start;font:inherit;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.mk-main:hover{border-color:var(--blue);color:var(--blue)}
+#plan-bar-host{position:sticky;bottom:12px;z-index:5}
+.plan-bar{margin-top:20px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.16);font-size:14px}
+.plan-bar .pb-btns{margin-left:auto;display:flex;gap:8px}
+.plan-bar .ok{color:var(--ok)}.plan-bar .err{color:var(--red)}
+@media(max-width:640px){.ex>.sw.ed-sw{grid-column:2/-1;grid-row:2;flex-direction:row;flex-wrap:wrap;align-items:center;margin:0 0 0 -6px}.ed-sw input.ed{text-align:left;max-width:100%}.ex:has(>.ed-sw)>.nt{grid-row:3}.ex:has(>.ed-sw)>details{grid-row:4}.ex.zoom>.sw.ed-sw{grid-row:3;grid-column:1/-1}.ex.zoom:has(>.ed-sw)>.nt{grid-row:4}.ex.zoom:has(>.ed-sw)>details{grid-row:5}}
+
 /* to-do items */
 .todo-wrap{margin-bottom:28px}
 .todo-wrap[hidden]{display:none}

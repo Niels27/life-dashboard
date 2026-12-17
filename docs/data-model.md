@@ -101,6 +101,24 @@ file's hash changes.
 
 `cache/finance` holds the parsed spreadsheet (`{sig, readAt, fin}`), see below.
 
+## Fitness plan editing
+
+The Fitness tab can change `workouts.json` itself (Microsoft 365 `sharepoint_update_file`):
+sets/reps and weight per session item, the order of a session's items (drag handle or arrow
+keys), and swapping an exercise with one of its alternatives. Edits are kept as operations in
+localStorage (`ld.planOps`) until Save. Save reads the file again (with `?as=file` for its version
+and item id when the connector gives them), applies the operations to that fresh copy, rewrites
+only the changed blocks in the file's own layout, raises `meta.version` by one and sets
+`meta.date`, and writes with `ifVersion` (without a version it re-reads and compares first).
+
+- Reorder renumbers labels; a superset pair (3a/3b) keeps its letters while it stays together,
+  and notes that point at a label ("Superset with 3a", "#6") follow the new labels.
+- A swap applies to the exercise everywhere it is used. The old main exercise becomes an
+  alternative with `why: "Previous main exercise"` and keeps its `cues`; the new main gets the
+  alternative's `cues` if it has them (empty otherwise) and its `why`. Swapping back restores
+  the original exactly.
+- `training-plan.md` is not touched, so its version no longer matches after a dashboard edit.
+
 ## Finance (read-only)
 
 Source: OneDrive `Documenten/Administratie/00 Financieel overzicht/Financieel overzicht 2027.xlsx`,
