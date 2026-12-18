@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Life dashboard</title>
+<meta name="claude:search" content="A personal home dashboard that is kept open all day. It lists scheduled report tasks with their status, last and next run and full reports, has a daily weigh-in form with weight, body fat and body measurement history, charts of running and heart rate from a sports watch, a goal tracker across the top, and a fitness tab with the weekly training plan and animated exercise drawings. Similar to a personal start page or life tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Literata:opsz,wght@7..72,500;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e7e9ee);--mute:light-dark(#596070,#9aa2b2);
+--line:light-dark(#e4e6eb,#262c37);--panel:light-dark(#f5f6f8,#161b24);--hover:light-dark(#eef1f6,#1c2330);
+--band:light-dark(#0b4f8a,#0c2a47);--band-ink:#ffffff;--band-mute:light-dark(#c9dbef,#9fb6cf);
+--blue:light-dark(#0b4f8a,#6aa8e8);--blue-wash:light-dark(rgba(11,79,138,.10),rgba(106,168,232,.14));
+--red:light-dark(#c1121f,#ef5a63);--amber:light-dark(#b26b00,#f0b440);--ok:light-dark(#18823a,#4cc46a);--grey:light-dark(#8a909c,#6c7484);
+--grid:light-dark(#e7e7e7,#2a303b);--axis:light-dark(#c2c2c2,#474f5c);
+--fig:light-dark(#22313f,#dfe6ee);--fig-far:light-dark(#9aabbb,#6b7b8c);--prop:light-dark(#a3abb4,#6d7782);--prop-fill:light-dark(#d5dade,#39414b);--cable:light-dark(#c98a12,#e0a84a);--obj:light-dark(#c1121f,#ef5a63)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Literata,Georgia,serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(28px,4vw,40px)}h2{font-size:22px}h3{font-size:17px}
+a{color:var(--blue)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+pre,.scroll{overflow-x:auto}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+.muted{color:var(--mute)}.small{font-size:13px}
+.num{font-variant-numeric:tabular-nums}
+
+/* header band */
+header{background:var(--band);color:var(--band-ink);padding:20px 0 24px}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+.top h1{margin-right:auto}
+.top .date{color:var(--band-mute);font-size:15px}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav a,.ghost{color:var(--band-ink);text-decoration:none;padding:8px 14px;border-radius:8px;min-height:40px;display:inline-flex;align-items:center;border:1px solid transparent;background:none}
+nav a[aria-current=page]{background:rgba(255,255,255,.16)}
+nav a:hover,.ghost:hover{background:rgba(255,255,255,.10)}
+.ghost{border-color:rgba(255,255,255,.28);font-size:14px}
+.icon-btn{width:44px;height:44px;padding:0;justify-content:center}
+.icon-btn svg{width:22px;height:22px;display:block}
+.ghost[aria-pressed=true],.ghost[aria-expanded=true]{background:rgba(255,255,255,.16)}
+.bell-wrap{position:relative}
+#bell{position:relative}
+.bell-n{position:absolute;top:3px;right:3px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--band)}
+.bell-n[hidden]{display:none}
+.bell-pop{position:fixed;z-index:30;width:min(360px,calc(100vw - 24px));background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.22);padding:6px}
+.bell-pop[hidden]{display:none}
+.bell-pop .bp-h{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 8px;border-bottom:1px solid var(--line)}
+.bell-pop .bp-h b{font-size:15px}
+.bell-pop ul{list-style:none;margin:0;padding:4px 0;max-height:60vh;overflow:auto}
+.bell-pop li a{display:flex;gap:10px;padding:10px 8px;border-radius:8px;color:var(--ink);text-decoration:none}
+.bell-pop li a:hover{background:var(--hover)}
+.bell-pop li{display:flex;align-items:flex-start;gap:4px}
+.bell-pop li a{flex:1;min-width:0}
+.bell-pop li .btn{flex:none;min-height:32px;padding:2px 10px;font-size:13px;margin-top:8px}
+.bell-pop .dot{margin-top:6px;flex:none}
+.bell-pop .bt{font-weight:600;font-size:14px}
+.bell-pop .bs{font-size:13px;color:var(--mute)}
+.bell-pop .empty{padding:14px 8px;color:var(--mute);font-size:14px}
+.linkish{background:none;border:0;padding:4px 6px;color:var(--blue);font-size:13px;min-height:0;cursor:pointer}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin-top:16px}
+.chip{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:10px 12px;color:var(--band-ink);text-align:left;width:100%}
+button.chip:hover{background:rgba(255,255,255,.14)}
+.chip b{display:block;font-weight:600;font-size:15px}
+.chip span{color:var(--band-mute);font-size:13px}
+.chip.alert{background:light-dark(#ffffff,#2a1316);color:var(--red);border-color:transparent}
+.chip.alert span{color:var(--ink)}
+.chip.remind{border-style:dashed}
+.bar{height:6px;border-radius:3px;background:rgba(255,255,255,.18);margin:8px 0 6px;overflow:hidden}
+.bar i{display:block;height:100%;background:#fff;border-radius:3px}
+.chip .tag{float:right;font-size:12px;padding:1px 8px;border-radius:99px;background:rgba(255,255,255,.16);color:var(--band-ink)}
+.chip .tag.off{background:#fff;color:#a00d17}
+
+main.wrap{padding-top:44px;padding-bottom:56px}
+@media(max-width:600px){main.wrap{padding-top:32px}}
+.view[hidden]{display:none}
+.grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.sec-h{display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.sec-h+.legend{margin-top:-4px}
+.band-gap{margin-top:40px}
+.sec-h h2{margin-right:auto}
+.card{background:var(--panel);border-radius:12px;padding:16px}
+.stack-gap>*+*{margin-top:24px}
+
+/* tasks */
+.tasks{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.task{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:4px 12px;padding:12px 6px;border-bottom:1px solid var(--line);cursor:pointer;text-decoration:none;color:inherit}
+.task:hover{background:var(--hover)}
+.task .name{font-weight:600}
+.task .sum{grid-column:2/4;color:var(--mute);font-size:14px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.task .when{text-align:right;font-size:13px;color:var(--mute);white-space:nowrap}
+.dot{width:12px;height:12px;border-radius:50%;margin-top:6px;background:var(--grey)}
+.s-ok .dot,.dot.s-ok{background:var(--ok)}.s-warn .dot,.dot.s-warn{background:var(--amber)}
+.s-error .dot,.s-missed .dot,.dot.s-error,.dot.s-missed{background:var(--red)}
+.s-wait .dot,.s-off .dot,.dot.s-wait,.dot.s-off{background:transparent;border:2px solid var(--grey)}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;margin-left:6px;vertical-align:2px}
+.badge.new{background:var(--blue);color:#fff}
+.badge.st{background:var(--hover);color:var(--ink);font-weight:500}
+.s-error .badge.st,.s-missed .badge.st{background:var(--red);color:#fff}
+.s-warn .badge.st{background:var(--amber);color:#111}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.stat .v{font-size:28px;font-weight:600;line-height:1.1}
+.stat .v small{font-size:15px;font-weight:500;color:var(--mute)}
+.stat .d{font-size:13px;color:var(--mute)}
+.spark{display:block;width:100%;height:36px;margin-top:6px}
+
+/* forms */
+form .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px}
+label{display:block;font-size:13px;color:var(--mute)}
+input,select,textarea{display:block;width:100%;font-size:16px;padding:9px 10px;margin-top:4px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px}
+textarea{min-height:60px;resize:vertical}
+details summary{cursor:pointer;padding:8px 0;color:var(--mute);font-size:14px}
+.btn{min-height:44px;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
+.btn.primary{background:var(--blue);color:light-dark(#fff,#0f1217);border-color:transparent;font-weight:600}
+.btn.danger{color:var(--red)}
+.btn:hover{filter:brightness(1.05)}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.msg{font-size:14px;color:var(--mute)}
+.msg.err{color:var(--red)}
+
+/* links */
+.links{list-style:none;margin:0;padding:0}
+.links li{padding:10px 0;border-bottom:1px solid var(--line)}
+.links a{font-weight:600;text-decoration:none}
+.links a:hover{text-decoration:underline}
+
+/* task detail */
+.detail{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:900px){.detail{grid-template-columns:minmax(0,1fr)}}
+.runs{list-style:none;margin:0;padding:0;border-top:1px solid var(--line);max-height:75vh;overflow:auto}
+.runs button{display:grid;grid-template-columns:16px minmax(0,1fr);gap:2px 10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 6px}
+.runs button:hover{background:var(--hover)}
+.runs button[aria-current=true]{background:var(--blue-wash)}
+.runs .dot{width:10px;height:10px;margin-top:6px}
+.runs .t{font-weight:600;font-size:14px}
+.runs .s{grid-column:2;font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.report-wrap{contain:paint;overflow:auto;border-top:1px solid var(--line);padding-top:12px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mute);margin:8px 0 4px}
+.back{display:inline-block;margin-bottom:12px;text-decoration:none}.back[hidden]{display:none}
+
+/* charts */
+.chart{position:relative}
+.chart svg{display:block;width:100%;overflow:visible}
+.chart .tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.12);white-space:nowrap;display:none;z-index:2}
+.chart .tip b{font-size:15px}
+.ranges{display:flex;gap:4px;flex-wrap:wrap}
+.ranges button{min-height:36px;padding:4px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-size:14px}
+.ranges button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.multi{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
+.legend{font-size:13px;color:var(--mute);display:flex;gap:16px;flex-wrap:wrap;margin:4px 0 8px}
+.legend i{display:inline-block;vertical-align:middle;margin-right:6px}
+.empty{padding:20px;border:1px dashed var(--line);border-radius:12px;color:var(--mute)}
+
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:13px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td .btn{min-height:36px;padding:4px 10px;font-size:13px}
+
+/* health history editor */
+.btn.cog{width:40px;height:40px;min-height:40px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.btn.cog svg{width:18px;height:18px}
+.sec-h .ranges+.btn.cog{margin-left:0}
+.h-ed input{min-height:0;margin:0;padding:5px 6px;font-size:14px;width:5.2em;text-align:right;font-variant-numeric:tabular-nums}
+.h-ed input.note{width:12em;text-align:left}
+.h-ed input[type=date]{width:auto;text-align:left}
+.h-ed td{padding:5px 6px;vertical-align:middle}
+.h-ed input.chg{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 8%,var(--bg))}
+.h-ed input.bad{border-color:var(--red);background:color-mix(in srgb,var(--red) 8%,var(--bg))}
+.h-ed tr.del td{opacity:.45}
+.h-ed tr.del td:last-child{opacity:1}
+.h-ed tr.add td{background:var(--panel)}
+.h-bar{position:sticky;bottom:12px;z-index:5;margin-top:14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.16);font-size:14px}
+.h-bar .pb-btns{margin-left:auto;display:flex;gap:8px}
+.h-bar .err{color:var(--red)}.h-bar .ok{color:var(--ok)}
+
+/* plan editing */
+.ex .drag{display:inline-flex;align-items:center;justify-content:center;width:28px;height:32px;margin:-6px 4px -6px -6px;vertical-align:middle;border:0;background:none;color:var(--mute);cursor:grab;touch-action:none;border-radius:6px}
+.ex .drag:hover,.ex .drag:focus-visible{background:var(--hover);color:var(--ink)}
+.ex.dragging{background:var(--panel);box-shadow:0 6px 20px rgba(0,0,0,.18);border-radius:10px;position:relative;z-index:2}
+.ex.dragging .drag{cursor:grabbing}
+.ed-sw{display:flex;flex-direction:column;align-items:flex-end;gap:2px;margin-right:-6px}
+.ed-sw input.ed{display:block;width:auto;min-height:0;margin:0;font:inherit;font-variant-numeric:tabular-nums;text-align:right;color:var(--ink);background:transparent;border:1px solid transparent;border-radius:6px;padding:2px 6px;min-width:0;max-width:16em}
+.ed-sw input.ed.small-ed{font-size:13px;color:var(--mute)}
+.ed-sw input.ed:hover{border-color:var(--line)}
+.ed-sw input.ed:focus{border-color:var(--blue);outline:none;background:var(--bg);color:var(--ink)}
+.alt{position:relative}
+.mk-main{align-self:flex-start;font:inherit;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.mk-main:hover{border-color:var(--blue);color:var(--blue)}
+#plan-bar-host{position:sticky;bottom:12px;z-index:5}
+.plan-bar{margin-top:20px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.16);font-size:14px}
+.plan-bar .pb-btns{margin-left:auto;display:flex;gap:8px}
+.plan-bar .ok{color:var(--ok)}.plan-bar .err{color:var(--red)}
+@media(max-width:640px){.ex>.sw.ed-sw{grid-column:2/-1;grid-row:2;flex-direction:row;flex-wrap:wrap;align-items:center;margin:0 0 0 -6px}.ed-sw input.ed{text-align:left;max-width:100%}.ex:has(>.ed-sw)>.nt{grid-row:3}.ex:has(>.ed-sw)>details{grid-row:4}.ex.zoom>.sw.ed-sw{grid-row:3;grid-column:1/-1}.ex.zoom:has(>.ed-sw)>.nt{grid-row:4}.ex.zoom:has(>.ed-sw)>details{grid-row:5}}
+
+/* to-do items */
+.todo-wrap{margin-bottom:28px}
+.todo-wrap[hidden]{display:none}
+.todo{list-style:none;margin:0;padding:0}
+.todo li{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}
+.todo li .tx{flex:1;min-width:0}
+.todo li .tx .small{margin-top:3px}
+.todo li.is-done b{text-decoration:line-through;color:var(--mute)}
+.todo-done{margin-top:10px}
+.todo-done summary{cursor:pointer;padding:6px 0}
+
+/* finance */
+.fin-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.fin-next{margin-top:12px}
+.fin-short{color:var(--amber);font-size:13px;font-weight:600}
+.fin-pot td:nth-child(2) div+div{margin-top:2px}
+.fin-cat td{border:0;padding:4px 8px 4px 0}
+.fin-cat td:first-child{width:9.5em;white-space:nowrap}
+.fin-cat td.bar{width:100%}
+.fin-cat td.bar span{display:block;height:12px;border-radius:0 4px 4px 0;background:var(--blue);min-width:2px}
+@media(max-width:1000px){.fin-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.fin-tiles{grid-template-columns:minmax(0,1fr)}}
+
+/* dialog */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.overlay[hidden]{display:none}
+.dialog{background:var(--bg);border-radius:14px;padding:20px;width:min(520px,100%);max-height:90vh;overflow:auto}
+.dialog h2{margin-bottom:12px}
+
+/* fitness plan */
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:16px}
+@media(max-width:700px){.days{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.days button{min-height:64px;text-align:left;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:13px;line-height:1.3}
+.days button b{display:block;font-size:14px;margin-bottom:2px}
+.days button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:transparent}
+.days button.today:not([aria-pressed=true]){border-color:var(--blue)}
+.plan-items{list-style:none;margin:0;padding:0}
+.plan-items>li{padding:12px 0;border-bottom:1px solid var(--line)}
+.plan-items>li:first-child{padding-top:0}
+.kind{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;background:var(--hover);margin-right:8px;vertical-align:2px}
+.ex{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto auto 1fr;gap:4px 14px;padding:12px 0;border-top:1px solid var(--line);align-items:start}
+.ex>.ti{grid-column:2;grid-row:1}.ex>.sw{grid-column:3;grid-row:1}.ex>.nt{grid-column:2/4;grid-row:2}.ex>details{grid-column:2/4;grid-row:3}
+.fig-box{display:block;border:0;padding:0;background:none;cursor:zoom-in;transition:width .2s,max-width .2s}
+.fig-box svg{display:block;width:100%;height:auto}
+.zoom>.fig-box{cursor:zoom-out}
+.ex>.fig-box{grid-column:1;grid-row:1/span 3;width:88px;background:var(--panel);border-radius:10px;padding:2px}
+.ex.zoom>.fig-box{width:188px}
+@media(max-width:600px){
+  .ex{grid-template-rows:none}
+  .ex>.fig-box{grid-row:1;width:72px}
+  .ex>.nt,.ex>details{grid-column:1/-1}
+  .ex.zoom>.fig-box{grid-column:1/-1;width:min(100%,300px);justify-self:center}
+  .ex.zoom>.ti{grid-column:1/3;grid-row:2}.ex.zoom>.sw{grid-row:2}.ex.zoom>.nt{grid-row:3}.ex.zoom>details{grid-row:4}
+}
+.ex .nm{font-weight:600}
+.ex .sw{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ex .sw small{display:block;color:var(--mute)}
+.ex .nt{font-size:14px;color:var(--mute)}
+.ex details{font-size:14px}
+.ex details summary{padding:4px 0}
+.ex ul{margin:4px 0 8px;padding-left:18px}
+.alts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:10px;margin-top:8px;align-items:start}
+.alt{display:flex;flex-direction:column;gap:6px;background:var(--panel);border-radius:10px;padding:8px 12px 12px;min-width:0}
+.alt>.fig-box{width:100%;max-width:140px;margin:0 auto}
+.alt.zoom>.fig-box{max-width:100%}
+.alt b{font-size:14px;display:block}
+.btn.saved{background:transparent;color:var(--ok);border-color:var(--ok);font-weight:600;cursor:default}
+.btn:disabled{cursor:default}
+h3 .stamp{font-size:13px;font-weight:400;color:var(--mute);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.bigfig svg{width:100%;max-width:420px;height:auto;display:block;margin:0 auto}
+.ticks{list-style:none;margin:0;padding:0}
+.ticks li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.ticks input{width:22px;height:22px;min-height:0;margin:2px 0 0;flex:none;accent-color:var(--blue)}
+.ticks label{color:var(--ink);font-size:15px}
+.ticks label span{display:block;color:var(--mute);font-size:13px}
+.phase{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.cols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
+.cols3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto 1fr;grid-template-areas:"plan done mins" "run done mins";gap:28px;align-items:start}
+.a-plan{grid-area:plan}.a-run{grid-area:run}.a-done{grid-area:done}.a-mins{grid-area:mins}
+@media(max-width:1000px){.cols3{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 1fr auto;grid-template-areas:"plan done" "mins done" "run run"}}
+@media(max-width:640px){.cols3{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"plan" "done" "mins" "run"}}
+.run-card{display:grid;gap:12px}.run-card>div{display:grid;gap:1px}.run-card>div+div{border-top:1px solid var(--line);padding-top:10px}.run-card b{font-size:16px}
+@media(max-width:900px){.cols2{grid-template-columns:minmax(0,1fr)}}
+svg .fp,svg .fc,svg .fb,svg .fo,svg .fo-ring{fill:none;stroke-linecap:round;stroke-linejoin:round}
+svg .fp{stroke:var(--prop);stroke-width:2}svg .fp-thick{stroke-width:4}svg .fp-floor{stroke-width:1.5}
+svg .fp-fill{fill:var(--prop-fill)}svg .fp-anchor{fill:var(--panel);stroke:var(--prop);stroke-width:2}
+svg .fc{stroke:var(--cable);stroke-width:1.5}svg .fb{stroke:var(--fig);stroke-width:5}svg .fb-far{stroke:var(--fig-far)}
+svg .fb-torso-line{stroke-width:8}svg .fb-torso{fill:var(--fig);stroke:var(--fig);stroke-width:4;stroke-linejoin:round}
+svg .fb-head{fill:var(--fig)}svg .fb-hand{stroke-width:4}svg .fo{stroke:var(--obj);stroke-width:3}svg .fo-plate{stroke-width:5}
+svg .fo-ring{stroke:var(--obj);stroke-width:2.5}svg .fo-fill{fill:var(--obj)}svg.fig-missing text{fill:var(--mute);font-size:12px}
+.banner{background:light-dark(#fff4e5,#2b2110);border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:14px}
+.banner[hidden]{display:none}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <h1>Life dashboard</h1>
+      <span class="date" id="today"></span>
+      <nav aria-label="Views">
+        <a href="#overview" data-v="overview">Overview</a>
+        <a href="#health" data-v="health">Health</a>
+        <a href="#fitness" data-v="fitness">Fitness</a>
+        <a href="#finance" data-v="finance">Finance</a>
+        <a href="#inbox" data-v="inbox">Inbox</a>
+        <a href="#social" data-v="social">Social</a>
+      </nav>
+      <div class="bell-wrap">
+        <button class="ghost icon-btn" id="bell" type="button" aria-expanded="false" aria-controls="bell-pop" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="bell-n" id="bell-n" hidden></span></button>
+        <div class="bell-pop" id="bell-pop" hidden role="region" aria-label="Notifications"></div>
+      </div>
+      <button class="ghost icon-btn" id="sound" aria-pressed="false" type="button" aria-label="Sound off" title="Sound off"></button>
+    </div>
+    <div class="strip" id="strip" aria-live="polite"><div class="chip"><b>Loading</b><span>Connecting to your data</span></div></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="banner" id="banner" hidden></div>
+
+  <section class="view" id="v-overview">
+    <div class="grid">
+      <div>
+        <div class="sec-h"><h2>Scheduled tasks</h2><span class="small muted" id="tasks-note"></span></div>
+        <ul class="tasks" id="tasks"></ul>
+      </div>
+      <div class="stack-gap">
+        <div>
+          <div class="sec-h"><h2>Today's log</h2><a class="small" href="#health">History and charts</a></div>
+          <div class="stats" id="stats"></div>
+          <div class="card" style="margin-top:12px">
+            <form id="f-quick" autocomplete="off">
+              <div class="row">
+                <label>Date<input type="date" id="q-date" required></label>
+                <label>Weight (kg)<input type="number" id="q-weight" step="0.1" min="20" max="300" inputmode="decimal"></label>
+                <label>Body fat (%)<input type="number" id="q-fat" step="0.1" min="2" max="70" inputmode="decimal"></label>
+              </div>
+              <details id="q-mdet"><summary>Body measurements (cm)</summary><div class="row" id="q-meas"></div></details>
+              <label style="margin-top:8px">Note<input type="text" id="q-note" maxlength="300"></label>
+              <div class="actions"><button class="btn primary" type="submit" id="q-save">Save</button><span class="msg" id="q-msg" role="status"></span></div>
+            </form>
+          </div>
+        </div>
+        <div>
+          <div class="sec-h"><h2>Training today</h2><a class="small" href="#fitness">Week plan</a></div>
+          <ul class="plan-items" id="today-plan"></ul>
+        </div>
+        <div>
+          <div class="sec-h"><h2>Pages</h2></div>
+          <ul class="links" id="links"></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="v-task" hidden>
+    <a class="back" href="#overview">Back to overview</a>
+    <div class="sec-h"><h2 id="td-title"></h2><span class="small muted" id="td-sched"></span></div>
+    <div id="td-todo" class="todo-wrap" hidden></div>
+    <div class="detail">
+      <div><ul class="runs" id="td-runs"></ul></div>
+      <div>
+        <h3 id="tr-title"></h3>
+        <div class="meta" id="tr-meta"></div>
+        <div class="report-wrap"><div id="tr-host"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="v-health" hidden>
+    <div class="sec-h"><h2>Weight</h2>
+      <div class="ranges" id="ranges">
+        <button type="button" data-r="30">30 days</button><button type="button" data-r="90">90 days</button><button type="button" data-r="365">1 year</button><button type="button" data-r="0">All</button>
+      </div><button class="btn cog" type="button" data-hedit aria-label="Edit past entries" title="Edit past entries"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+    </div>
+    <div class="legend"><span><i style="width:8px;height:8px;border-radius:50%;background:var(--blue);opacity:.45"></i>Daily weigh-in</span><span><i style="width:18px;height:2px;background:var(--blue)"></i>7-day average</span><span><i style="width:18px;border-top:2px dashed var(--mute)"></i>Goal</span></div>
+    <div class="chart" id="c-weight"></div>
+    <div class="sec-h" style="margin-top:28px"><h2>Body fat</h2><button class="btn cog" type="button" data-hedit aria-label="Edit past entries" title="Edit past entries"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
+    <div class="chart" id="c-fat"></div>
+    <div class="sec-h" style="margin-top:28px"><h2>Measurements</h2><button class="btn" type="button" id="edit-meas">Edit list</button></div>
+    <div class="multi" id="c-meas"></div>
+    <div class="sec-h" style="margin-top:28px" id="h-hist"><h2>History</h2><span class="small muted" id="h-hint">Every entry you saved. Use the cogwheel to add past days or correct values.</span><button class="btn" type="button" data-hedit id="h-edit-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16" style="margin-right:6px;vertical-align:-3px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Edit entries</button></div>
+    <div id="h-table"></div>
+    <div class="sec-h band-gap" id="activity"><h2>Activity from Garmin</h2><span class="small muted" id="g-src"></span><button class="btn" type="button" id="g-refresh">Refresh</button><button class="btn" type="button" id="g-sync" hidden>Sync Garmin now</button></div>
+    <div id="g-body"></div>
+  </section>
+
+  <section class="view" id="v-fitness" hidden>
+    <div id="fit"></div>
+  </section>
+
+  <section class="view" id="v-finance" hidden>
+    <div id="fin"></div>
+  </section>
+</main>
+
+<div class="overlay" id="ov" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-h" id="dlg"></div></div>
+
+<script src="vendor/marked.umd.js"></script>
+<script src="vendor/purify.min.js"></script>
+<script src="vendor/figures.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
