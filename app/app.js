@@ -668,10 +668,106 @@ function renderHealth(){
     lineChart(c, {points: pts, goal: goalFor('m:' + c.dataset.m), unit: 'cm', from: pts.length ? Math.min(visFrom(pts), pts[pts.length - 1].t - 14*DAY) : null, to: Date.now(), h: 150, label: 'Measurement over time', empty: 'No entries yet.'});
   }
   // table
+  if (S.hEdit) { renderHEdit(false); return; }
+  $('#h-hint').textContent = 'Every entry you saved. Use the cogwheel to add past days or correct values.';
+  $('#h-edit-btn').hidden = false;
   const rows = sortedHealth().reverse();
   const mk = S.cfg.measurements.filter(m => rows.some(r => r.m?.[m.key] != null));
   $('#h-table').innerHTML = rows.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th class="n">Weight</th><th class="n">Body fat</th>${mk.map(m => `<th class="n">${esc(m.label)}</th>`).join('')}<th>Note</th><th></th></tr></thead><tbody>${rows.slice(0, 400).map(r => `<tr><td>${esc(fmtDay(dayMs(r.date), {weekday:'short', day:'numeric', month:'short', year:'numeric'}))}</td><td class="n">${r.weight != null ? esc(fmtV(r.weight)) + ' kg' : ''}</td><td class="n">${r.bodyFat != null ? esc(fmtV(r.bodyFat)) + ' %' : ''}</td>${mk.map(m => `<td class="n">${r.m?.[m.key] != null ? esc(fmtV(r.m[m.key])) : ''}</td>`).join('')}<td>${esc(r.note || '')}</td><td><button class="btn" type="button" data-edit="${esc(r.date)}">Edit</button> <button class="btn danger" type="button" data-del="${esc(r.date)}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No entries yet.</div>';
 }
+/* History editor: every saved day as editable cells, plus adding any past day. Changes are saved together. */
+S.hEdit = false;
+let hDraft = new Map(), hDel = new Set(), hExtra = [], hMsg = null;
+const H_LIMITS = {weight: [20, 300], bodyFat: [2, 70], m: [5, 250]};
+const hFields = () => [{f: 'weight', label: 'Weight (kg)'}, {f: 'bodyFat', label: 'Body fat (%)'}, ...S.cfg.measurements.map(m => ({f: 'm:' + m.key, label: m.label + ' (cm)'})), {f: 'note', label: 'Note'}];
+function hStored(date, f){
+  const r = S.health.find(x => x.date === date); if (!r) return '';
+  const v = f === 'note' ? r.note : f.startsWith('m:') ? r.m?.[f.slice(2)] : r[f];
+  return v == null ? '' : String(v);
+}
+function hVal(date, f){ const d = hDraft.get(date); return d && f in d ? d[f] : hStored(date, f); }
+function hBad(f, v){
+  if (f === 'note' || v === '') return false;
+  const n = Number(v), [lo, hi] = f.startsWith('m:') ? H_LIMITS.m : H_LIMITS[f];
+  return !isFinite(n) || n < lo || n > hi;
+}
+function hBadCount(){ let n = 0; for (const o of hDraft.values()) for (const [f, v] of Object.entries(o)) if (hBad(f, v)) n++; return n; }
+function hChanged(){ const s = new Set(hDel); for (const [d, o] of hDraft) for (const f of Object.keys(o)) if (o[f] !== hStored(d, f)) s.add(d); return s; }
+function hBarHtml(){
+  const n = hChanged().size, bad = hBadCount();
+  return `<div class="h-bar" role="status"><span>${n ? `<b>${n} ${n === 1 ? 'day' : 'days'} changed</b>` : 'No changes yet'}</span>${bad ? `<span class="err">${bad} ${bad === 1 ? 'value is' : 'values are'} out of range</span>` : ''}${hMsg ? `<span class="${hMsg.cls || ''}">${esc(hMsg.text)}</span>` : ''}<span class="pb-btns"><button type="button" class="btn" id="h-cancel">${n ? 'Discard' : 'Close'}</button><button type="button" class="btn primary" id="h-save"${n && !bad ? '' : ' disabled'}>Save changes</button></span></div>`;
+}
+function renderHEdit(force){
+  const el = $('#h-table');
+  if (!force && el.querySelector('.h-ed')) { const b = el.querySelector('#h-bar-host'); if (b) b.innerHTML = hBarHtml(); return; }
+  $('#h-hint').textContent = 'Change any value; clear a value to remove it. Add a past day with the date picker. Nothing is saved until you press Save changes.';
+  $('#h-edit-btn').hidden = true;
+  const fs = hFields();
+  const dates = [...new Set([...hExtra, ...S.health.map(h => h.date)])].sort().reverse();
+  const cell = (date, f) => { const v = hVal(date, f), chg = v !== hStored(date, f); return `<td><input class="${f === 'note' ? 'note' : ''}${chg ? ' chg' : ''}${hBad(f, v) ? ' bad' : ''}" ${f === 'note' ? 'type="text" maxlength="200"' : 'type="text" inputmode="decimal"'} data-date="${esc(date)}" data-f="${esc(f)}" value="${esc(v)}" aria-label="${esc(fs.find(x => x.f === f).label)}, ${esc(date)}"></td>`; };
+  el.innerHTML = `<div class="scroll"><table class="h-ed"><thead><tr><th>Date</th>${fs.map(x => `<th class="${x.f === 'note' ? '' : 'n'}">${esc(x.label)}</th>`).join('')}<th></th></tr></thead><tbody>
+    <tr class="add"><td><input type="date" id="h-new-date" max="${localISO()}" aria-label="Date to add"></td><td colspan="${fs.length}"><button type="button" class="btn" id="h-add">Add this day</button> <span class="small muted" id="h-add-msg">Pick a past date, then fill in its values in the new row.</span></td><td></td></tr>
+    ${dates.map(d => `<tr data-date="${esc(d)}" class="${hDel.has(d) ? 'del' : ''}"><td style="white-space:nowrap">${esc(fmtDay(dayMs(d), {weekday:'short', day:'numeric', month:'short', year:'numeric'}))}${S.health.some(h => h.date === d) ? '' : ' <span class="small muted">(new)</span>'}</td>${fs.map(x => cell(d, x.f)).join('')}<td>${S.health.some(h => h.date === d) ? `<button type="button" class="btn ${hDel.has(d) ? '' : 'danger'}" data-hdel="${esc(d)}">${hDel.has(d) ? 'Keep' : 'Delete'}</button>` : ''}</td></tr>`).join('')}
+  </tbody></table></div><div id="h-bar-host">${hBarHtml()}</div>`;
+}
+function hOpen(){ S.hEdit = true; hMsg = null; renderHEdit(true); $('#h-hist').scrollIntoView({block: 'start'}); }
+function hClose(){ S.hEdit = false; hDraft = new Map(); hDel = new Set(); hExtra = []; hMsg = null; renderHealth(); }
+document.addEventListener('click', e => { if (e.target.closest('[data-hedit]')) hOpen(); });
+$('#h-table').addEventListener('input', e => {
+  const i = e.target.closest('input[data-date]'); if (!i) return;
+  const d = i.dataset.date, f = i.dataset.f, v = i.value.trim().replace(',', '.');
+  const o = hDraft.get(d) || {}; o[f] = f === 'note' ? i.value.trim() : v; hDraft.set(d, o);
+  i.classList.toggle('chg', o[f] !== hStored(d, f)); i.classList.toggle('bad', hBad(f, o[f]));
+  hMsg = null; $('#h-bar-host').innerHTML = hBarHtml();
+});
+async function hSave(){
+  if (!S.db) return;
+  const changed = [...hChanged()];
+  if (hBadCount()) return;
+  hMsg = {text: 'Saving'}; $('#h-bar-host').innerHTML = hBarHtml();
+  const known = new Set(S.cfg.measurements.map(x => x.key)), now = new Date().toISOString();
+  let saved = 0, removed = 0; const failed = [];
+  for (const d of changed) {
+    try {
+      if (hDel.has(d)) { await S.db.doc('health/' + d).delete(); removed++; continue; }
+      const old = S.health.find(x => x.date === d), val = f => hVal(d, f), num = v => Math.round(Number(v) * 10) / 10;
+      const data = {date: d, updatedAt: now};
+      if (val('weight') !== '') data.weight = num(val('weight'));
+      if (val('bodyFat') !== '') data.bodyFat = num(val('bodyFat'));
+      if (val('note')) data.note = val('note');
+      const m = {};
+      for (const [k, v] of Object.entries(old?.m || {})) if (!known.has(k)) m[k] = v;
+      for (const k of known) if (val('m:' + k) !== '') m[k] = num(val('m:' + k));
+      if (Object.keys(m).length) data.m = m;
+      if (Object.keys(data).length <= 2) { if (old) { await S.db.doc('health/' + d).delete(); removed++; } continue; }
+      await S.db.doc('health/' + d).set(data); saved++;
+      const ix = S.health.findIndex(x => x.date === d); if (ix >= 0) S.health[ix] = data; else S.health.push(data);
+    } catch { failed.push(d); }
+  }
+  if (failed.length) {
+    for (const d of [...hDraft.keys()]) if (!failed.includes(d)) hDraft.delete(d);
+    hDel = new Set([...hDel].filter(d => failed.includes(d)));
+    hMsg = {cls: 'err', text: `Could not save ${failed.length} ${failed.length === 1 ? 'day' : 'days'}; they are still marked. Try again.`};
+    renderHEdit(true); return;
+  }
+  S.health = S.health.filter(h => !hDel.has(h.date));
+  hClose(); fillQuick(false); renderStats(); renderStrip();
+  const t = $('#h-hint'); if (t) t.textContent = `Saved: ${saved} ${saved === 1 ? 'day' : 'days'} updated${removed ? `, ${removed} removed` : ''}.`;
+}
+$('#h-table').addEventListener('click', e => {
+  if (e.target.closest('#h-save')) { hSave(); return; }
+  if (e.target.closest('#h-cancel')) { hClose(); return; }
+  const del = e.target.closest('[data-hdel]');
+  if (del) { const d = del.dataset.hdel; if (hDel.has(d)) hDel.delete(d); else hDel.add(d); renderHEdit(true); return; }
+  if (e.target.closest('#h-add')) {
+    const d = $('#h-new-date').value, msg = $('#h-add-msg');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { msg.textContent = 'Pick a date first.'; return; }
+    if (d > localISO()) { msg.textContent = 'That date is in the future.'; return; }
+    if (!S.health.some(h => h.date === d) && !hExtra.includes(d)) hExtra.push(d);
+    renderHEdit(true);
+    const first = document.querySelector(`#h-table tr[data-date="${CSS.escape(d)}"] input`); if (first) { first.focus(); first.closest('tr').scrollIntoView({block: 'center'}); }
+  }
+});
 $('#ranges').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.range = +b.dataset.r; store.set('ld.range', S.range); renderHealth(); });
 $('#h-table').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
