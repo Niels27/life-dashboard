@@ -44,3 +44,6 @@ artifact above (claude-artifacts `publish_files`, keeping the paths relative to
 `app/`). Capabilities: `{db: {rules: [{path: "", read: "admin", write: "admin"}]},
 mcp: [{server: "Microsoft 365", tools: ["read_resource", "sharepoint_update_file"]}, {server: "Claude Code Remote", tools: ["fire_trigger"]}]}`; the viewer asks once
 before the page may use the connector.
+
+## Task controls (task detail page)
+Run now (two presses, it costs tokens), Pause/Resume and Change schedule use the viewer's own Claude Code Remote connection (`fire_trigger`, `update_trigger`, `list_triggers`, declared). Pause/schedule send `enabled` / `CRON_TZ=Europe/Amsterdam <cron>` to the routine and mirror it into db `tasks/<id>` (`enabled`, `cron`, `tz`, `scheduleText`, `activeSince`). Pause state is read from `list_triggers` on load and every 30 minutes. If Claude refuses the change for a routine, the page shows the refusal; nothing is changed in that case. Not verified from a session: session-side `update_trigger` is refused for these routines, so whether the page's connection is allowed is only known after the first real click.

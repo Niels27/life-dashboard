@@ -101,6 +101,9 @@ function cronStep(expr, tz, now, dir){
 }
 
 /* ---------- task state ---------- */
+const RC = 'Claude Code Remote';
+S.trig = {};   // trigger id -> {enabled, cron, next_run_at}, from list_triggers
+const isPaused = t => t.enabled === false || t.paused === true || (t.triggerId && S.trig[t.triggerId]?.enabled === false);
 function runsFor(id){
   const map = new Map();
   for (const r of (S.taskRuns[id] || [])) map.set(r.id, r);
@@ -109,7 +112,7 @@ function runsFor(id){
 }
 function taskState(t, now = Date.now()){
   const runs = runsFor(t.id), last = runs[0];
-  const tz = t.tz || TZ, active = t.enabled !== false && t.cron;
+  const tz = t.tz || TZ, paused = isPaused(t), active = !paused && t.cron;
   const prev = active ? cronStep(t.cron, tz, now, -1) : null;
   const next = active ? cronStep(t.cron, tz, now, 1) : null;
   const grace = (t.graceMin ?? 90) * 6e4;
@@ -117,7 +120,7 @@ function taskState(t, now = Date.now()){
   const lastEnd = last ? Date.parse(last.finishedAt || last.startedAt) : 0;
   const since = t.activeSince ? Date.parse(t.activeSince) : null;
   let s = 'ok', label = '';
-  if (!active) { s = 'off'; label = t.note || 'Not scheduled'; }
+  if (!active) { s = 'off'; label = paused ? 'Paused' : (t.note || 'Not scheduled'); }
   else if (since && prev && prev >= since && now > prev + grace && lastStart < prev - 15*6e4) { s = 'missed'; label = 'Missed ' + fmtWhen(prev); }
   else if (last && last.status === 'error') { s = 'error'; label = 'Failed'; }
   else if (last && last.status === 'warning') { s = 'warn'; label = 'Warning'; }
@@ -347,6 +350,142 @@ function costText(t){
   return `≈ ${usd(c.avgUsd)} a run${c.avgTokens ? ` (${fmtTok(c.avgTokens)} tokens)` : ''}${c.week ? `, ${usd(c.week)} a week` : ''}`;
 }
 
+
+/* ---------- task controls: run now, pause/resume, change schedule (the viewer's own Claude Code Remote connection) ---------- */
+let ctlMsg = {}, ctlArmed = null;
+const CRON_TZ = 'Europe/Amsterdam';
+const DOWS = [['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6], ['Sun', 0]];
+const DOW_FULL = {Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday'};
+const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({1: 'st', 2: 'nd', 3: 'rd'})[n % 10] || 'th');
+function cronModel(expr){
+  const f = String(expr || '').trim().split(/\s+/); if (f.length !== 5) return null;
+  const c = parseCron(expr); if (!c || c.min.length !== 1 || f[3] !== '*') return null;
+  const times = c.hr.map(h => pad(h) + ':' + pad(c.min[0]));
+  if (f[2] === '*' && f[4] === '*') return {kind: 'daily', times};
+  const m = /^\*\/(\d+)$/.exec(f[2]);
+  if (m && f[4] === '*') return {kind: 'every', n: +m[1], times};
+  if (f[2] === '*') { const d = [...c.dow].filter(x => x < 7); return d.sort().join() === '1,2,3,4,5' ? {kind: 'weekdays', times} : {kind: 'days', days: d, times}; }
+  return null;
+}
+function buildCron(m){
+  const hrs = [...new Set(m.times.map(t => +t.slice(0, 2)))].sort((a, b) => a - b), min = +m.times[0].slice(3);
+  const dom = m.kind === 'every' ? '*/' + m.n : '*';
+  const dow = m.kind === 'weekdays' ? '1-5' : m.kind === 'days' ? [...m.days].sort().join(',') : '*';
+  return `${min} ${hrs.join(',')} ${dom} * ${dow}`;
+}
+function scheduleLabel(m){
+  const at = m.times.join(' and ');
+  if (m.kind === 'daily') return 'Daily ' + at;
+  if (m.kind === 'weekdays') return 'Mon-Fri ' + at;
+  if (m.kind === 'every') return `Every ${m.n === 1 ? '' : ord(m.n) + ' '}day ${at}`.replace('Every day', 'Daily');
+  const names = DOWS.filter(([, v]) => m.days.includes(v)).map(([n]) => n);
+  return (names.length === 1 ? DOW_FULL[names[0]] : names.join(', ')) + ' ' + at;
+}
+function parseTimes(s){
+  const out = [];
+  for (const p of String(s).split(/[,; ]+/).filter(Boolean)) {
+    const m = /^(\d{1,2})[:.](\d{2})$/.exec(p); if (!m || +m[1] > 23 || +m[2] > 59) return null;
+    out.push(pad(+m[1]) + ':' + m[2]);
+  }
+  if (!out.length || out.length > 4) return null;
+  if (new Set(out.map(t => t.slice(3))).size > 1) return {error: 'All times need the same minutes (for example 08:47 and 19:47).'};
+  return out;
+}
+const ctlErr = e => {
+  const c = e?.code || '', m = String(e?.message || '');
+  if (c === 'not_in_manifest' || c === 'approval_required' || c === 'consent_required') return 'The page is not allowed to change scheduled tasks.';
+  if (c === 'blocked_by_policy' || /cannot be changed|can't be changed|not allowed|refused/i.test(m)) return 'Claude does not allow changing this scheduled task from a page: ' + (m.slice(0, 160) || 'blocked');
+  if (c === 'server_not_connected') return 'Claude Code is not connected in claude.ai Settings, Connectors.';
+  return 'It did not work (' + (c || 'error') + (m ? ': ' + m.slice(0, 120) : '') + ').';
+};
+async function loadTriggers(){
+  if (!S.mcp) return;
+  try {
+    const map = {}; let cursor = null;
+    for (let i = 0; i < 4; i++) {
+      const r = await S.mcp.callTool(RC, 'list_triggers', {limit: 100, ...(cursor ? {cursor} : {})}, {cache: false});
+      const txt = (r.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+      const j = r.payload && typeof r.payload === 'object' ? r.payload : JSON.parse(txt);
+      for (const x of (j.data || [])) map[x.id] = {enabled: x.enabled !== false && !x.ended_reason, cron: x.cron_expression, next: x.next_run_at};
+      if (!j.has_more || !j.next_cursor) break; cursor = j.next_cursor;
+    }
+    S.trig = map; renderTasks(); renderStrip(); if (S.view === 'task') renderTaskDetail();
+  } catch { /* the page still works from its own data */ }
+}
+function renderTaskCtl(t){
+  const el = $('#td-ctl'); if (!el) return;
+  const can = !!S.mcp && !!S.db && !!t.triggerId, paused = isPaused(t), m = ctlMsg[t.id];
+  el.hidden = false;
+  el.innerHTML = `<button type="button" class="btn" data-ctl="run"${can ? '' : ' disabled'}>${ctlArmed === t.id ? 'Confirm: run now' : 'Run now'}</button><button type="button" class="btn" data-ctl="pause"${can ? '' : ' disabled'}>${paused ? 'Resume' : 'Pause'}</button><button type="button" class="btn" data-ctl="schedule"${can ? '' : ' disabled'}>Change schedule</button>${paused ? '<span class="badge st">Paused</span>' : ''}<span class="small ctl-msg ${m?.cls || 'muted'}" role="status">${esc(m?.text || (can ? '' : S.mcp ? 'This task has no scheduled-task id on the dashboard.' : 'Needs the Claude Code connector.'))}</span>`;
+}
+function setCtl(t, text, cls){ ctlMsg[t.id] = {text, cls}; renderTaskCtl(t); }
+async function ctlRun(t, b){
+  if (ctlArmed !== t.id) {
+    ctlArmed = t.id; setCtl(t, 'A run uses tokens like any other run. Press again to confirm.', 'muted');
+    setTimeout(() => { if (ctlArmed === t.id) { ctlArmed = null; if (S.taskId === t.id) renderTaskCtl(t); } }, 6000); return;
+  }
+  ctlArmed = null; setCtl(t, 'Starting', 'muted'); const bb = $('#td-ctl [data-ctl=run]'); if (bb) bb.disabled = true;
+  try { await S.mcp.callTool(RC, 'fire_trigger', {trigger_id: t.triggerId}); setCtl(t, 'Started at ' + fmtTime(Date.now()) + '. The report appears here when the run finishes.', 'ok'); }
+  catch (e) { setCtl(t, ctlErr(e), 'err'); }
+}
+async function ctlPause(t){
+  const pause = !isPaused(t);
+  setCtl(t, pause ? 'Pausing' : 'Resuming', 'muted');
+  try {
+    await S.mcp.callTool(RC, 'update_trigger', {trigger_id: t.triggerId, enabled: !pause});
+    await S.db.doc('tasks/' + t.id).update(pause ? {enabled: false} : {enabled: true, activeSince: new Date().toISOString()});
+    S.trig[t.triggerId] = {...(S.trig[t.triggerId] || {}), enabled: !pause};
+    setCtl(t, pause ? 'Paused. It will not run until you resume it.' : 'Resumed. Next run ' + (cronStep(t.cron, t.tz || TZ, Date.now(), 1) ? fmtWhen(cronStep(t.cron, t.tz || TZ, Date.now(), 1)) : 'as scheduled') + '.', 'ok');
+    loadTriggers();
+  } catch (e) { setCtl(t, ctlErr(e), 'err'); }
+}
+function scheduleDialog(t){
+  const cur = cronModel(t.cron) || {kind: 'daily', times: ['08:00']};
+  const odd = !cronModel(t.cron);
+  openDialog(`<h2 id="dlg-h">Schedule: ${esc(t.name)}</h2>
+    <p class="small muted">Times are Amsterdam time. Now: ${esc(t.scheduleText || t.cron || 'not set')}.${odd ? ' This schedule has a shape the editor does not know; saving replaces it.' : ''}</p>
+    <label>Repeat<select id="sc-kind"><option value="daily">Every day</option><option value="weekdays">Weekdays (Mon-Fri)</option><option value="days">On chosen days</option><option value="every">Every N days (restarts each month)</option></select></label>
+    <div id="sc-days" class="sc-days" style="margin-top:10px">${DOWS.map(([n, v]) => `<label class="sc-day"><input type="checkbox" value="${v}"${(cur.days || []).includes(v) ? ' checked' : ''}>${n}</label>`).join('')}</div>
+    <label id="sc-n-wrap" style="margin-top:10px">Every how many days<input id="sc-n" type="number" min="2" max="28" step="1" value="${esc(cur.n || 3)}"></label>
+    <label style="margin-top:10px">Time (24h; two times like 08:47, 19:47)<input id="sc-times" type="text" inputmode="numeric" value="${esc(cur.times.join(', '))}" autocomplete="off"></label>
+    <p class="small" id="sc-prev" style="margin:10px 0 0"></p>
+    <div class="actions"><button class="btn primary" type="button" id="sc-save">Save schedule</button><button class="btn" type="button" id="sc-cancel">Cancel</button><span class="msg" id="sc-msg" role="status"></span></div>`, d => {
+    const kind = d.querySelector('#sc-kind'); kind.value = odd ? 'daily' : cur.kind;
+    const read = () => {
+      const times = parseTimes(d.querySelector('#sc-times').value);
+      if (!times) return {error: 'Enter a time like 08:47.'}; if (times.error) return times;
+      const m = {kind: kind.value, times};
+      if (m.kind === 'days') { m.days = [...d.querySelectorAll('#sc-days input:checked')].map(i => +i.value); if (!m.days.length) return {error: 'Pick at least one day.'}; }
+      if (m.kind === 'every') { m.n = Math.round(Number(d.querySelector('#sc-n').value)); if (!(m.n >= 2 && m.n <= 28)) return {error: 'Use 2 to 28 days.'}; }
+      return m;
+    };
+    const sync = () => {
+      d.querySelector('#sc-days').hidden = kind.value !== 'days'; d.querySelector('#sc-n-wrap').hidden = kind.value !== 'every';
+      const m = read(), p = d.querySelector('#sc-prev');
+      if (m.error) { p.textContent = m.error; p.className = 'small err'; return; }
+      const cr = buildCron(m), runs = []; let at = Date.now();
+      for (let i = 0; i < 3; i++) { const n = cronStep(cr, CRON_TZ, at, 1); if (!n) break; runs.push(fmtWhen(n)); at = n; }
+      p.className = 'small'; p.textContent = scheduleLabel(m) + '. Next: ' + (runs.join(', ') || 'none') + '.';
+    };
+    d.addEventListener('input', sync); d.addEventListener('change', sync); sync();
+    d.querySelector('#sc-cancel').addEventListener('click', closeDialog);
+    d.querySelector('#sc-save').addEventListener('click', async () => {
+      const m = read(), msg = d.querySelector('#sc-msg'); if (m.error) { msg.className = 'msg err'; msg.textContent = m.error; return; }
+      const cr = buildCron(m); msg.className = 'msg'; msg.textContent = 'Saving'; d.querySelector('#sc-save').disabled = true;
+      try {
+        await S.mcp.callTool(RC, 'update_trigger', {trigger_id: t.triggerId, cron_expression: `CRON_TZ=${CRON_TZ} ${cr}`});
+        await S.db.doc('tasks/' + t.id).update({cron: cr, tz: CRON_TZ, scheduleText: scheduleLabel(m), activeSince: new Date().toISOString()});
+        closeDialog(); setCtl(t, 'Schedule changed to ' + scheduleLabel(m) + '.', 'ok'); loadTriggers();
+      } catch (e) { d.querySelector('#sc-save').disabled = false; msg.className = 'msg err'; msg.textContent = ctlErr(e); }
+    });
+  });
+}
+$('#td-ctl').addEventListener('click', e => {
+  const b = e.target.closest('button[data-ctl]'); if (!b || b.disabled) return;
+  const t = S.tasks.find(x => x.id === S.taskId); if (!t) return;
+  if (b.dataset.ctl === 'run') ctlRun(t, b); else if (b.dataset.ctl === 'pause') ctlPause(t); else scheduleDialog(t);
+});
+
 /* ---------- task detail ---------- */
 let mdReady = false;
 function setupMd(){
@@ -438,6 +577,7 @@ function renderTaskDetail(){
   const st = taskState(t);
   $('#td-title').textContent = t.name;
   renderTodo(t);
+  renderTaskCtl(t);
   $('#td-sched').innerHTML = esc([t.scheduleText, st.next ? 'next ' + fmtWhen(st.next) : '', costText(t) ? costText(t) + (S.costs?.updatedAt ? ' (from ' + (costOf(t).runs || '?') + ' runs, updated ' + fmtWhen(Date.parse(S.costs.updatedAt)) + ')' : '') : ''].filter(Boolean).join(', ')) + (t.page && isHttps(t.page.url) ? ` · <a href="${esc(t.page.url)}" target="_blank" rel="noopener noreferrer">${esc(t.page.label || 'Open page')}</a>` : '');
   const runs = st.runs;
   if (!runs.find(r => r.id === S.runId)) S.runId = runs[0]?.id || null;
@@ -1904,8 +2044,8 @@ async function start(){
   });
   sub(db.doc('config/garmin'), 'cfgGarmin', s => { const d = s.exists ? s.data() : {}; S.garminTrigger = typeof d.triggerId === 'string' && /^trig_[A-Za-z0-9]+$/.test(d.triggerId) ? d.triggerId : null; });
   try { S.mcp = await window.claude.use('mcp'); } catch { S.mcp = null; }
-  loadOneDrive(false); loadFinance(false);
-  setInterval(() => { if (!document.hidden) { loadOneDrive(false); loadFinance(false); } }, 30 * 60000);
+  loadOneDrive(false); loadFinance(false); loadTriggers();
+  setInterval(() => { if (!document.hidden) { loadOneDrive(false); loadFinance(false); loadTriggers(); } }, 30 * 60000);
 }
 setInterval(() => { renderStrip(); renderTasks(); if (S.view === 'task') renderTaskDetail(); }, 60000);
 buildMeasInputs();
