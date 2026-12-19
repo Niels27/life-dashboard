@@ -18,6 +18,7 @@
   "use strict";
 
   const GROUND = 140;
+  const SQUASH = 0.9; // the drawn figure is 10% shorter than its geometry (floor and props keep their place)
   const L = { torso: 38, head: 12, headR: 7, upper: 22, fore: 20, thigh: 32, shin: 31, foot: 9, handSeg: 7, shoulderHalf: 13, hipHalf: 7 };
   const FIGURES = {};
 
@@ -308,7 +309,7 @@
     s += `<polyline points="${pts(J.arm)}" class="fb"/>`;
     if (pose.wrist !== undefined) s += line(J.arm[2], add(J.arm[2], dir(pose.wrist), L.handSeg), "fb fb-hand");
     (fig.objects || []).forEach((o) => { s += drawObject(o, J, pose); });
-    return s;
+    return `<g transform="translate(0 ${f1(GROUND * (1 - SQUASH))}) scale(1 ${SQUASH})">${s}</g>`;
   }
 
   // ---------- figure definitions ----------
@@ -795,12 +796,40 @@
 
   // ---------- public API ----------
 
+  /**
+   * View box that frames the figure over its whole movement, zoomed in (4:3 like the full view,
+   * never smaller than 100 wide). Cached per figure.
+   */
+  const VB = {};
+  function viewBox(key) {
+    if (VB[key]) return VB[key];
+    const f = FIGURES[key];
+    const FULL = [0, -10, 200, 160];
+    if (!f) return (VB[key] = FULL);
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    const take = (p) => { const y = GROUND + (p[1] - GROUND) * SQUASH; x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
+    const total = f.b ? (f.timing || [1.2, 0.3, 1.2, 0.4]).reduce((a, b) => a + b, 0) : 0;
+    for (let i = 0; i <= (f.b ? 24 : 0); i++) {
+      const J = solve(f, poseAt(f, (total * i) / 24));
+      [J.head, J.hip, J.sh, J.toe, J.toe2, ...J.arm, ...J.arm2, ...J.leg, ...J.leg2].forEach(take);
+      take([J.head[0], J.head[1] - L.headR - 3]);
+    }
+    const pad = 13;
+    x0 -= pad; x1 += pad; y0 -= pad + 6; y1 += pad + 2;
+    let w = Math.max(x1 - x0, 100), h = Math.max(y1 - y0, 80);
+    if (w / h < 1.25) w = h * 1.25; else h = w / 1.25;
+    if (w >= 200) return (VB[key] = FULL);
+    let x = (x0 + x1) / 2 - w / 2, y = (y0 + y1) / 2 - h / 2;
+    x = Math.min(Math.max(x, 0), 200 - w); y = Math.min(Math.max(y, -10), 150 - h);
+    return (VB[key] = [x, y, w, h].map((n) => Math.round(n * 10) / 10));
+  }
+
   /** Static SVG markup for a figure at a given time (0 = start pose). */
   function svg(key, t, cls) {
     const f = FIGURES[key];
     if (!f) return `<svg viewBox="0 -10 200 160" class="${cls || "fig"} fig-missing"><text x="100" y="75" text-anchor="middle">no drawing</text></svg>`;
     const pose = poseAt(f, t || 0);
-    return `<svg viewBox="0 -10 200 160" class="${cls || "fig"}" data-fig="${key}">${drawFigure(f, pose)}</svg>`;
+    return `<svg viewBox="${viewBox(key).join(" ")}" class="${cls || "fig"}" data-fig="${key}">${drawFigure(f, pose)}</svg>`;
   }
 
   /** Pose to use for a still thumbnail: the end position shows the movement best. */
@@ -831,5 +860,5 @@
   }
   function stop(el) { active.delete(el); }
 
-  window.Figures = { svg, thumb, animate, stop, keys: () => Object.keys(FIGURES) };
+  window.Figures = { viewBox, svg, thumb, animate, stop, keys: () => Object.keys(FIGURES) };
 })();

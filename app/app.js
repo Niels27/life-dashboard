@@ -638,7 +638,7 @@ function renderTaskDetail(){
 $('#td-runs').addEventListener('click', e => { const b = e.target.closest('button[data-run]'); if (!b) return; S.runId = b.dataset.run; renderTaskDetail(); });
 
 /* ---------- quick entry ---------- */
-let dirty = false;
+let dirty = false, prefilledFrom = null;
 function buildMeasInputs(){
   const cur = [...document.querySelectorAll('#q-meas input')].map(i => i.dataset.k).join(',');
   if (cur === S.cfg.measurements.map(m => m.key).join(',')) return;
@@ -648,9 +648,20 @@ function fillQuick(force){
   if (dirty && !force) { quickState(); return; }
   buildMeasInputs();
   const date = $('#q-date').value || localISO();
-  const h = S.health.find(x => x.date === date) || {};
-  $('#q-weight').value = h.weight ?? ''; $('#q-fat').value = h.bodyFat ?? ''; $('#q-note').value = h.note ?? '';
-  for (const i of document.querySelectorAll('#q-meas input')) i.value = h.m?.[i.dataset.k] ?? '';
+  const found = S.health.find(x => x.date === date), h = found || {};
+  /* A day with no entry starts from the latest earlier values (per field, measurements are not taken daily); the note stays empty. */
+  const prev = {m: {}}; prefilledFrom = null;
+  if (!found) {
+    for (const x of [...S.health].filter(x => x.date < date).sort((a, b) => b.date.localeCompare(a.date))) {
+      if (prev.weight == null && typeof x.weight === 'number') { prev.weight = x.weight; prefilledFrom = prefilledFrom || x.date; }
+      if (prev.bodyFat == null && typeof x.bodyFat === 'number') { prev.bodyFat = x.bodyFat; prefilledFrom = prefilledFrom || x.date; }
+      for (const [k, v] of Object.entries(x.m || {})) if (!(k in prev.m) && typeof v === 'number') { prev.m[k] = v; prefilledFrom = prefilledFrom || x.date; }
+    }
+  }
+  if (!found) { if (prev.weight != null) prev.weight = r1(prev.weight); if (prev.bodyFat != null) prev.bodyFat = r1(prev.bodyFat); for (const k of Object.keys(prev.m)) prev.m[k] = r1(prev.m[k]); }
+  const src = found ? h : prev;
+  $('#q-weight').value = src.weight ?? ''; $('#q-fat').value = src.bodyFat ?? ''; $('#q-note').value = h.note ?? '';
+  for (const i of document.querySelectorAll('#q-meas input')) i.value = src.m?.[i.dataset.k] ?? '';
   dirty = false;
   quickState();
 }
@@ -682,7 +693,7 @@ function quickState(){
   if (qErr) return;
   msg.className = 'msg';
   const at = h?.updatedAt && Date.parse(h.updatedAt);
-  msg.textContent = at ? 'Last saved ' + fmtDay(at) + ', ' + fmtTime(at) + (same ? '' : '. Unsaved changes') : (empty ? '' : 'Not saved yet');
+  msg.textContent = !h && prefilledFrom && !empty ? 'Filled in from your last entries (latest ' + fmtDay(dayMs(prefilledFrom)) + '). Change what differs, then Save.' : at ? 'Last saved ' + fmtDay(at) + ', ' + fmtTime(at) + (same ? '' : '. Unsaved changes') : (empty ? '' : 'Not saved yet');
 }
 $('#q-date').value = localISO();
 $('#q-date').addEventListener('change', () => { dirty = false; fillQuick(true); });
@@ -1037,6 +1048,73 @@ function curPhase(P){
   const ph = Array.isArray(P.run_phases) ? P.run_phases : []; const t = localISO();
   return ph.find(p => p.start <= t && t <= p.end) || (ph.length && t < ph[0].start ? ph[0] : ph[ph.length - 1]) || null;
 }
+/* ---------- fitness look: type icons and muscle icons ---------- */
+const IC = {
+  strength: '<path d="M6.5 7v10M3.5 9.5v5M17.5 7v10M20.5 9.5v5M6.5 12h11"/>',
+  push: '<path d="M3 12h11M10 7l5 5-5 5M20 5v14"/>',
+  pull: '<path d="M21 12H10M14 7l-5 5 5 5M4 5v14"/>',
+  legs: '<path d="M9.5 3.5L9 11l1.5 9M14.5 3.5L15 11l-1.5 9M7.5 20.5h4M12.5 20.5h4"/>',
+  core: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.5"/>',
+  prehab: '<path d="M12 5v14M5 12h14"/><rect x="4" y="4" width="16" height="16" rx="4"/>',
+  run: '<circle cx="14.5" cy="4.8" r="1.9"/><path d="M8.5 21l3-6.5-3-2.5 3-4.5 4 3 3 1M8.5 11.5l-3.5 1.5"/>',
+  sport: '<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>',
+  rest: '<path d="M20 14.5A8 8 0 119.5 4a6.5 6.5 0 0010.5 10.5z"/>',
+  cal: '<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+};
+const icon = (k, cls) => `<svg viewBox="0 0 24 24" class="${cls || 'ic'}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.strength}</svg>`;
+/* Plan items get a type (colour and icon): strength sessions by what the title says. */
+function itemType(P, it){
+  if (it.type === 'run') return it.kind === 'quality' ? 'run' : 'run';
+  if (it.type === 'sport') return 'sport';
+  if (it.type === 'session') {
+    const t = String(P.sessions?.[it.ref]?.title || it.ref).toLowerCase();
+    return /prehab|mobility|ankle|wrist/.test(t) ? 'prehab' : /push/.test(t) ? 'push' : /pull/.test(t) ? 'pull' : /leg|squat/.test(t) ? 'legs' : /core|abs/.test(t) ? 'core' : 'strength';
+  }
+  return 'rest';
+}
+function shortLabel(P, it){
+  if (it.type === 'session') return String(P.sessions?.[it.ref]?.title || it.ref).replace(/\s*\(.*$/, '');
+  if (it.type === 'run') return it.kind === 'quality' ? 'Hard run' : 'Easy run';
+  if (it.type === 'sport') return String(it.text || 'Sport').replace(/\s+[\d.,]+\s*(h|hr|hours?|min)\b.*$/i, '');
+  return 'Rest';
+}
+const planLi = (P, it) => { const l = itemLine(P, it), ty = itemType(P, it); return `<li class="pi t-${ty}"><span class="pi-ic">${icon(ty)}</span><div><b>${esc(l.text)}</b><div class="small muted">${esc([l.kind, l.sub].filter(Boolean).join(', '))}</div></div></li>`; };
+/* Muscle names become small body icons (front or back view, the muscle highlighted); the name shows on hover or tap. */
+const MU_BODY = '<circle cx="12" cy="4.2" r="3.1"/><rect x="7.2" y="8.6" width="9.6" height="13" rx="2.6"/><rect x="3.2" y="9.2" width="3.2" height="12.2" rx="1.6"/><rect x="17.6" y="9.2" width="3.2" height="12.2" rx="1.6"/><rect x="7.6" y="22.4" width="4" height="16" rx="1.8"/><rect x="12.4" y="22.4" width="4" height="16" rx="1.8"/>';
+const MU = {
+  chest: [0, '<rect x="7.6" y="9.2" width="8.8" height="4.8" rx="1.8"/>'], upchest: [0, '<rect x="7.6" y="9.2" width="8.8" height="2.8" rx="1.4"/>'],
+  delt: [0, '<circle cx="5" cy="9.8" r="2.5"/><circle cx="19" cy="9.8" r="2.5"/>'], rdelt: [1, '<circle cx="5" cy="9.8" r="2.5"/><circle cx="19" cy="9.8" r="2.5"/>'],
+  biceps: [0, '<rect x="3.2" y="11.2" width="3.2" height="5" rx="1.4"/><rect x="17.6" y="11.2" width="3.2" height="5" rx="1.4"/>'],
+  triceps: [1, '<rect x="3.2" y="11.2" width="3.2" height="5" rx="1.4"/><rect x="17.6" y="11.2" width="3.2" height="5" rx="1.4"/>'],
+  forearm: [0, '<rect x="3.2" y="16.4" width="3.2" height="5.2" rx="1.4"/><rect x="17.6" y="16.4" width="3.2" height="5.2" rx="1.4"/>'],
+  grip: [0, '<circle cx="4.8" cy="22.4" r="2.2"/><circle cx="19.2" cy="22.4" r="2.2"/>'],
+  lats: [1, '<path d="M7.6 10.4h8.8L15 20H9z"/>'], midback: [1, '<rect x="9.2" y="10.2" width="5.6" height="6.2" rx="1.5"/>'],
+  core: [0, '<rect x="9.2" y="14.4" width="5.6" height="7.2" rx="1.4"/>'], lowerabs: [0, '<rect x="9.2" y="18" width="5.6" height="3.6" rx="1.2"/>'],
+  obl: [0, '<rect x="7.4" y="14.4" width="1.9" height="7" rx=".9"/><rect x="14.7" y="14.4" width="1.9" height="7" rx=".9"/>'],
+  glutes: [1, '<rect x="7.6" y="21" width="8.8" height="5" rx="2.2"/>'],
+  quads: [0, '<rect x="7.6" y="22.8" width="4" height="8.6" rx="1.6"/><rect x="12.4" y="22.8" width="4" height="8.6" rx="1.6"/>'],
+  hams: [1, '<rect x="7.6" y="26.2" width="4" height="6" rx="1.6"/><rect x="12.4" y="26.2" width="4" height="6" rx="1.6"/>'],
+  calves: [1, '<rect x="7.6" y="31.6" width="4" height="6" rx="1.6"/><rect x="12.4" y="31.6" width="4" height="6" rx="1.6"/>'],
+  shin: [0, '<rect x="7.6" y="31.6" width="4" height="7" rx="1.6"/><rect x="12.4" y="31.6" width="4" height="7" rx="1.6"/>'],
+  ankle: [0, '<rect x="7.6" y="35.8" width="4" height="3" rx="1.2"/><rect x="12.4" y="35.8" width="4" height="3" rx="1.2"/>'],
+};
+function muscleKey(n){
+  const t = n.toLowerCase();
+  return /upper chest/.test(t) ? 'upchest' : /chest|pec/.test(t) ? 'chest' : /rear delt/.test(t) ? 'rdelt' : /delt|shoulder/.test(t) ? 'delt' : /bicep/.test(t) ? 'biceps' : /tricep/.test(t) ? 'triceps'
+    : /forearm|wrist/.test(t) ? 'forearm' : /grip/.test(t) ? 'grip' : /\blats?\b/.test(t) ? 'lats' : /mid back|upper back|trap|rhomboid/.test(t) ? 'midback' : /lower abs/.test(t) ? 'lowerabs' : /oblique/.test(t) ? 'obl'
+    : /core|abs|abdom/.test(t) ? 'core' : /glute/.test(t) ? 'glutes' : /hamstring/.test(t) ? 'hams' : /quad/.test(t) ? 'quads' : /calf|calves/.test(t) ? 'calves' : /shin|tibialis/.test(t) ? 'shin' : /ankle/.test(t) ? 'ankle' : null;
+}
+function muscleIcons(str){
+  const seen = new Set(), out = [];
+  for (const raw of String(str || '').split(',').map(x => x.trim()).filter(Boolean)) {
+    const k = muscleKey(raw);
+    if (!k) { out.push(`<span class="mi mi-txt" tabindex="0" data-tip="${esc(raw)}">${esc(raw.split(' ')[0])}</span>`); continue; }
+    if (seen.has(k + raw)) continue; seen.add(k + raw);
+    const [back, hi] = MU[k];
+    out.push(`<span class="mi" tabindex="0" role="img" aria-label="${esc(raw)}" data-tip="${esc(raw)}"><svg viewBox="0 0 24 40" aria-hidden="true"><g class="mi-o">${MU_BODY}</g><g class="mi-h">${hi}</g></svg>${back ? '<i>back</i>' : ''}</span>`);
+  }
+  return out.length ? `<div class="mu">${out.join('')}</div>` : '';
+}
 function itemLine(P, it){
   const ph = curPhase(P);
   if (it.type === 'session') { const s = P.sessions?.[it.ref]; return {kind: 'Strength', text: s ? s.title : it.ref, sub: [s?.duration, it.time].filter(Boolean).join(', '), ref: it.ref}; }
@@ -1049,23 +1127,25 @@ function exRow(P, item, sKey, id, used){
   const alts = Array.isArray(ex.alternatives) ? ex.alternatives : [], cues = Array.isArray(ex.cues) ? ex.cues : [];
   const ed = sKey && planEditable(), nm = (item.label ? item.label + '. ' : '') + (ex.name || item.ex);
   const usedIn = (used?.[item.ex] || []).length > 1 ? ` (also changes it in ${used[item.ex].filter(t => t !== P.sessions?.[sKey]?.title).join(', ')})` : '';
+  const altHtml = alts.map(a => `<div class="alt">${figOk(a.figure) ? `<button class="fig-box" type="button" data-zoom aria-pressed="false" aria-label="Enlarge the drawing">${figThumb(a.figure, 'fig')}</button>` : ''}<div><b>${esc(a.name)}</b><div class="small muted">${esc(a.why || '')}</div></div>${ed ? `<button type="button" class="mk-main" data-ex="${esc(item.ex)}" data-alt="${esc(a.name)}" title="Swap with ${esc(ex.name || item.ex)}${esc(usedIn)}">Make main</button>` : ''}</div>`).join('');
   return `<div class="ex"${sKey ? ` data-s="${esc(sKey)}" data-id="${esc(id)}"` : ''}><button class="fig-box" type="button" data-zoom aria-pressed="false" aria-label="Enlarge the drawing">${figThumb(ex.figure) || '<span class="small muted" style="display:block;padding:20px 4px">No drawing</span>'}</button>
-    <div class="ti">${ed ? `<button type="button" class="drag" aria-label="Move ${esc(nm)}: drag, or use the arrow keys"><svg viewBox="0 0 12 18" width="12" height="18" aria-hidden="true"><g fill="currentColor"><circle cx="3" cy="3" r="1.6"/><circle cx="9" cy="3" r="1.6"/><circle cx="3" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="3" cy="15" r="1.6"/><circle cx="9" cy="15" r="1.6"/></g></svg></button>` : ''}<span class="nm">${esc(nm)}</span>${ex.muscles ? `<div class="small muted">${esc(ex.muscles)}</div>` : ''}</div>
-    ${ed ? `<div class="sw ed-sw"><input class="ed" data-f="sets" value="${esc(item.sets || '')}" aria-label="Sets and reps, ${esc(nm)}" placeholder="Sets x reps" size="${Math.max(6, String(item.sets || '').length)}"><input class="ed small-ed" data-f="weight" value="${esc(item.weight || '')}" aria-label="Weight, ${esc(nm)}" placeholder="Weight" size="${Math.max(6, String(item.weight || '').length)}"></div>` : `<div class="sw">${esc(item.sets || '')}<small>${esc(item.weight || '')}</small></div>`}
+    <div class="ti">${ed ? `<button type="button" class="drag" aria-label="Move ${esc(nm)}: drag, or use the arrow keys"><svg viewBox="0 0 12 18" width="12" height="18" aria-hidden="true"><g fill="currentColor"><circle cx="3" cy="3" r="1.6"/><circle cx="9" cy="3" r="1.6"/><circle cx="3" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="3" cy="15" r="1.6"/><circle cx="9" cy="15" r="1.6"/></g></svg></button>` : ''}<span class="nm">${esc(nm)}</span></div>
+    ${muscleIcons(ex.muscles)}
+    ${ed ? `<div class="sw ed-sw"><input class="ed" data-f="sets" value="${esc(item.sets || '')}" aria-label="Sets and reps, ${esc(nm)}" placeholder="Sets x reps" size="${Math.max(6, String(item.sets || '').length)}"><input class="ed small-ed" data-f="weight" value="${esc(item.weight || '')}" aria-label="Weight, ${esc(nm)}" placeholder="Weight" size="${Math.max(6, String(item.weight || '').length)}"></div>` : `<div class="sw">${item.sets ? `<span class="sw-sets">${esc(item.sets)}</span>` : ''}${item.weight ? `<span class="sw-w">${esc(item.weight)}</span>` : ''}</div>`}
     ${item.notes ? `<div class="nt">${esc(item.notes)}</div>` : ''}
-    ${cues.length || alts.length ? `<details><summary>How to do it${alts.length ? ` and ${alts.length} ${alts.length === 1 ? 'alternative' : 'alternatives'}` : ''}</summary>${cues.length ? `<ul>${cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}${alts.length ? `<div class="alts">${alts.map(a => `<div class="alt">${figOk(a.figure) ? `<button class="fig-box" type="button" data-zoom aria-pressed="false" aria-label="Enlarge the drawing">${figThumb(a.figure, 'fig')}</button>` : ''}<div><b>${esc(a.name)}</b><div class="small muted">${esc(a.why || '')}</div></div>${ed ? `<button type="button" class="mk-main" data-ex="${esc(item.ex)}" data-alt="${esc(a.name)}" title="Swap with ${esc(ex.name || item.ex)}${esc(usedIn)}">Make main</button>` : ''}</div>`).join('')}</div>` : ''}</details>` : ''}
+    ${cues.length || alts.length ? `<details class="how"><summary>How to do it${alts.length ? ` <span class="muted">and ${alts.length} ${alts.length === 1 ? 'alternative' : 'alternatives'}</span>` : ''}</summary><div class="how-body">${cues.length ? `<section><h4>Steps and cues</h4><ul>${cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul></section>` : ''}${alts.length ? `<section><h4>Alternatives</h4><div class="alts">${altHtml}</div></section>` : ''}</div></details>` : ''}
   </div>`;
 }
-const tickLi = (k, label, sub, tk) => `<li><input type="checkbox" id="tk-${esc(k)}" data-tick="${esc(k)}"${tk[k] ? ' checked' : ''}><label for="tk-${esc(k)}">${esc(label)}${sub ? `<span>${esc(sub)}</span>` : ''}</label></li>`;
+const tickLi = (k, label, sub, tk, ic) => `<li>${ic ? `<span class="tk-ic t-${ic}">${icon(ic)}</span>` : ''}<input type="checkbox" id="tk-${esc(k)}" data-tick="${esc(k)}"${tk[k] ? ' checked' : ''}><label for="tk-${esc(k)}">${esc(label)}${sub ? `<span>${esc(sub)}</span>` : ''}</label></li>`;
 /* "Done today": every strength session in the plan, a run and the sports, so a workout can be logged on any day. */
 function doneItems(P, todayItems){
   const out = [], plannedSess = new Set(todayItems.filter(i => i.type === 'session').map(i => i.ref));
-  for (const [ref, s] of Object.entries(P.sessions || {})) out.push({key: 'w-' + ref.toLowerCase().replace(/[^a-z0-9]+/g, '-'), label: (s.title || ref) + ' workout', planned: plannedSess.has(ref)});
-  out.push({key: 'a-run', label: 'Run', planned: todayItems.some(i => i.type === 'run')});
+  for (const [ref, s] of Object.entries(P.sessions || {})) out.push({key: 'w-' + ref.toLowerCase().replace(/[^a-z0-9]+/g, '-'), label: (s.title || ref) + ' workout', planned: plannedSess.has(ref), ic: itemType(P, {type: 'session', ref})});
+  out.push({key: 'a-run', label: 'Run', planned: todayItems.some(i => i.type === 'run'), ic: 'run'});
   const sports = new Map([['ice skating', 'Ice skating'], ['bouldering', 'Bouldering']]);
   const sched = Array.isArray(P.schedule) ? P.schedule : [];
   for (const d of sched) for (const i of d.items || []) if (i.type === 'sport' && i.text) { const n = String(i.text).replace(/\s+[\d.,]+\s*(h|hr|hours?|min)\b.*$/i, '').trim(); if (n && !sports.has(n.toLowerCase())) sports.set(n.toLowerCase(), n); }
-  for (const [k, n] of sports) out.push({key: 'a-' + k.replace(/[^a-z0-9]+/g, '-'), label: n, planned: todayItems.some(i => i.type === 'sport' && String(i.text || '').toLowerCase().startsWith(k))});
+  for (const [k, n] of sports) out.push({key: 'a-' + k.replace(/[^a-z0-9]+/g, '-'), label: n, planned: todayItems.some(i => i.type === 'sport' && String(i.text || '').toLowerCase().startsWith(k)), ic: 'sport'});
   return out;
 }
 /* ---------- plan editing (writes workouts.json in OneDrive) ---------- */
@@ -1366,7 +1446,7 @@ function renderPlan(){
   const mins = (P.daily_minimums || []).filter(m => !Array.isArray(m.days) || m.days.includes(tdKey));
   const tk = S.ticks[tdISO] || {};
   const tickCount = d => Object.entries(S.ticks[d] || {}).filter(([k, v]) => v === true).length;
-  const strip = Array.from({length: 7}, (_, k) => localISO(new Date(Date.now() - k * DAY))).map((d, k) => `<button type="button" data-tdate="${d}" aria-pressed="${d === tdISO}">${k === 0 ? 'Today' : k === 1 ? 'Yesterday' : esc(fmtDay(dayMs(d), {weekday: 'short', day: 'numeric'}))}${tickCount(d) ? `<span class="tc">${tickCount(d)}</span>` : ''}</button>`).join('');
+  const strip = Array.from({length: 7}, (_, k) => localISO(new Date(Date.now() - k * DAY))).reverse().map(d => { const k = Math.round((dayMs(localISO()) - dayMs(d)) / DAY); return `<button type="button" data-tdate="${d}" aria-pressed="${d === tdISO}" class="${k === 0 ? 'is-today' : ''}" aria-label="${esc(fmtDay(dayMs(d), {weekday: 'long', day: 'numeric', month: 'long'}))}${k === 0 ? ', today' : ''}"><span class="wd">${esc(fmtDay(dayMs(d), {weekday: 'short'}))}</span><span class="dn">${esc(fmtDay(dayMs(d), {day: 'numeric'}))}</span><span class="tc${tickCount(d) ? '' : ' none'}">${tickCount(d) || ''}</span></button>`; }).join('');
   const slug = h => String(h).toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const selItems = dayItems(planDay);
   const sessions = selItems.filter(i => i.type === 'session' && P.sessions?.[i.ref]);
@@ -1376,33 +1456,32 @@ function renderPlan(){
   el.innerHTML = `<div class="sec-h"><h2>Fitness plan</h2><span class="small muted">${esc(srcLine('plan', `workouts.json version ${P.meta?.version ?? '?'}, ${P.meta?.date ? fmtDay(dayMs(P.meta.date), {day:'numeric', month:'short', year:'numeric'}) : ''}`))}</span><button class="btn" type="button" id="p-refresh">Refresh</button></div>
   <div class="cols3">
     <div class="a-plan">
-      <h3 style="margin-bottom:8px">Planned today, ${esc(DNAMES[today])}</h3>
-      <ul class="plan-items">${dayItems(today).map(it => { const l = itemLine(P, it); return `<li><span class="kind">${esc(l.kind)}</span><b>${esc(l.text)}</b>${l.sub ? `<div class="small muted">${esc(l.sub)}</div>` : ''}</li>`; }).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
+      <h3>Planned today <span class="h-sub">${esc(DNAMES[today])}</span></h3>
+      <ul class="plan-items">${dayItems(today).map(it => planLi(P, it)).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
     </div>
     <div class="a-run">
-      <h3 style="margin-bottom:8px">Running</h3>
+      <h3>Running</h3>
       <div class="card run-card">
-        <div><span class="small muted">Goal</span><b>4 Mijl in ${esc(fm.target || '–')}${fm.race_date ? `, ${esc(fmtDay(dayMs(fm.race_date), {day:'numeric', month:'short', year:'numeric'}))}` : ''}</b><span class="small muted">Best ${esc(fm.pb || '–')}${fm.race_date ? `, ${daysUntil(fm.race_date)} days to go` : ''}</span></div>
-        ${ph ? `<div><span class="small muted">Phase until ${esc(fmtDay(dayMs(ph.end)))}</span><b>${esc(ph.name)}</b><span class="small">Hard: ${esc(ph.quality || '–')}</span><span class="small">Easy: ${esc(ph.easy || '–')}</span></div>` : ''}
-        ${nextTest ? `<div><span class="small muted">Next test run, in ${daysUntil(nextTest.date)} days</span><b>${esc(nextTest.target)} <span class="small muted" style="font-weight:400">(${esc(nextTest.kmh)} km/h)</span></b><span class="small muted">${esc(nextTest.when || '')}</span></div>` : ''}
+        <div class="rc-goal"><span class="rc-k">Goal</span><b>4 Mijl in ${esc(fm.target || '–')}</b>${fm.race_date ? `<span class="rc-big">${daysUntil(fm.race_date)}<small> days to go</small></span>` : ''}<span class="small muted">${fm.race_date ? 'Race on ' + esc(fmtDay(dayMs(fm.race_date), {day:'numeric', month:'short', year:'numeric'})) + '. ' : ''}Best so far ${esc(fm.pb || '–')}.</span></div>
+        ${ph ? `<div><span class="rc-k">Now: ${esc(ph.name)} phase, until ${esc(fmtDay(dayMs(ph.end)))}</span><div class="rc-types"><div class="rc-t hard"><span class="pill">Hard run</span><span>${esc(ph.quality || '–')}</span></div><div class="rc-t easy"><span class="pill">Easy run</span><span>${esc(ph.easy || '–')}</span></div></div></div>` : ''}
+        ${nextTest ? `<div><span class="rc-k">Next test run, in ${daysUntil(nextTest.date)} days</span><b>${esc(nextTest.target)} <span class="small muted" style="font-weight:400">(${esc(nextTest.kmh)} km/h)</span></b><span class="small muted">${esc(nextTest.when || '')}</span></div>` : ''}
       </div>
     </div>
     <div class="a-done">
-      <h3 style="margin-bottom:4px">Done ${esc(tdName)} <span class="stamp tk-stamp">${tickStamp()}</span></h3>
-      <div class="tick-days" role="group" aria-label="Day to log">${strip}<label class="tk-older">Other day<input type="date" id="tk-date" max="${localISO()}" value="${tdISO}"></label></div>
-      <p class="small muted" style="margin:0 0 4px">Tick what you actually did, planned or not.</p>
-      <ul class="ticks">${doneItems(P, dayItems(tdKey)).map(d => tickLi(d.key, d.label, d.planned ? 'planned ' + (tdToday ? 'today' : 'that day') : '', tk)).join('')}</ul>
+      <h3>Done ${esc(tdName)} <span class="stamp tk-stamp">${tickStamp()}</span></h3>
+      <div class="tick-days" role="group" aria-label="Day to log">${strip}<label class="tk-older" title="Log another day">${icon('cal')}<span>Other day</span><input type="date" id="tk-date" max="${localISO()}" value="${tdISO}" aria-label="Other day"></label></div>
+      ${(() => { const all = doneItems(P, dayItems(tdKey)), li = d => tickLi(d.key, d.label, d.planned ? 'planned ' + (tdToday ? 'today' : 'that day') : '', tk, d.ic), st = all.filter(d => d.key.startsWith('w-')), ot = all.filter(d => !d.key.startsWith('w-')); return `<div class="tk-grp">Strength</div><ul class="ticks">${st.map(li).join('')}</ul><div class="tk-grp">Run and sport</div><ul class="ticks">${ot.map(li).join('')}</ul>`; })()}
     </div>
     <div class="a-mins">
-      <h3 style="margin-bottom:4px">Daily minimums${tdToday ? '' : ', ' + esc(tdName)} <span class="stamp tk-stamp">${tickStamp()}</span></h3>
+      <h3>Daily minimums${tdToday ? '' : ' <span class="h-sub">' + esc(tdName) + '</span>'} <span class="stamp tk-stamp">${tickStamp()}</span></h3>
       <ul class="ticks">${mins.map(m => tickLi(slug(m.habit), m.habit, m.target || '', tk)).join('') || '<li class="muted">None that day.</li>'}</ul>
     </div>
   </div>
   <div class="sec-h band-gap"><h2>Week plan</h2></div>
-  <div class="days" role="group" aria-label="Day">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => `<button type="button" data-day="${d}" aria-pressed="${d === planDay}" class="${d === today ? 'today' : ''}"><b>${esc(d)}${d === today ? ', today' : ''}</b>${esc(dayItems(d).map(i => itemLine(P, i).kind === 'Strength' ? (P.sessions?.[i.ref]?.title || i.ref).split(' ')[0] : itemLine(P, i).kind).join(', '))}</button>`).join('')}</div>
+  <div class="days" role="group" aria-label="Day">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => `<button type="button" data-day="${d}" aria-pressed="${d === planDay}" class="${d === today ? 'today' : ''}"><span class="dh"><b>${esc(d)}</b>${d === today ? '<span class="dtoday">Today</span>' : ''}</span>${dayItems(d).map(i => `<span class="dl t-${itemType(P, i)}">${icon(itemType(P, i))}<span>${esc(shortLabel(P, i))}</span></span>`).join('') || '<span class="dl t-rest muted">Free</span>'}</button>`).join('')}</div>
   <h3 style="margin-bottom:8px">${esc(DNAMES[planDay])}</h3>
-  <ul class="plan-items">${selItems.map(it => { const l = itemLine(P, it); return `<li><span class="kind">${esc(l.kind)}</span><b>${esc(l.text)}</b>${l.sub ? `<div class="small muted">${esc(l.sub)}</div>` : ''}</li>`; }).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
-  ${sessions.map(i => { const s = P.sessions[i.ref]; return `<div style="margin-top:24px"><div class="sec-h" style="margin-bottom:6px"><h3>${esc(s.title)}</h3><span class="small muted">${esc(s.duration || '')}</span></div>${s.warmup ? `<p class="small" style="margin:0 0 8px"><b>Warm-up:</b> ${esc(s.warmup)}</p>` : ''}<div class="ex-list" data-s="${esc(i.ref)}">${(s.items || []).map((it, j, arr) => exRow(P, it, i.ref, itemIds(arr)[j], used)).join('')}</div>${s.after ? `<p class="small muted" style="margin:8px 0 0">${esc(s.after)}</p>` : ''}</div>`; }).join('')}
+  <ul class="plan-items">${selItems.map(it => planLi(P, it)).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
+  ${sessions.map(i => { const s = P.sessions[i.ref]; return `<div class="sess"><div class="sec-h" style="margin-bottom:8px"><h3><span class="sess-ic t-${itemType(P, i)}">${icon(itemType(P, i))}</span>${esc(s.title)}</h3><span class="small muted">${esc(s.duration || '')}</span></div>${s.warmup ? `<div class="sess-note"><b>Warm-up</b><p>${esc(s.warmup)}</p></div>` : ''}<div class="ex-list" data-s="${esc(i.ref)}">${(s.items || []).map((it, j, arr) => exRow(P, it, i.ref, itemIds(arr)[j], used)).join('')}</div>${s.after ? `<div class="sess-note"><b>Afterwards</b><p>${esc(s.after)}</p></div>` : ''}</div>`; }).join('')}
   ${P.targets_12_weeks?.rows?.length ? `<div class="sec-h band-gap"><h2>Targets by ${esc(P.targets_12_weeks.by || '')}</h2></div><div class="scroll"><table class="stack"><thead><tr><th>Measure</th><th>Baseline</th><th>Target</th></tr></thead><tbody>${P.targets_12_weeks.rows.map(r => `<tr><td>${esc(r.measure)}</td><td>${esc(r.baseline)}</td><td>${esc(r.target)}</td></tr>`).join('')}</tbody></table></div>` : ''}
   <p class="small muted" style="margin-top:28px">${planEditable() ? 'Sets, reps and weights can be edited in place, exercises dragged by the handle, and an alternative made the main exercise. Changes stay on this device until you save; saving writes workouts.json in OneDrive and raises its version. Bigger plan changes still go through your coaching chat.' : 'Read-only here: editing needs the Microsoft 365 connector.'}</p>
   <div id="plan-bar-host">${planBar()}</div>`;
@@ -1469,6 +1548,7 @@ $('#fit').addEventListener('change', async e => {
   if (b) { const n = Object.entries(cur).filter(([k, v]) => v === true).length; let s = b.querySelector('.tc'); if (n && !s) { s = document.createElement('span'); s.className = 'tc'; b.appendChild(s); } if (s) { if (n) s.textContent = n; else s.remove(); } }
 });
 $('#fit').addEventListener('change', e => { if (e.target.id === 'tk-date') setTickDate(e.target.value); });
+$('#fit').addEventListener('click', e => { const i = e.target.closest('.tk-older')?.querySelector('input'); if (i && e.target !== i) { try { i.showPicker(); } catch { i.focus(); } } });
 
 /* ---------- OneDrive via the Microsoft 365 connector ---------- */
 const OD_ROOT = 'file:///17DCB4DD624545F0/Documenten/health/';
