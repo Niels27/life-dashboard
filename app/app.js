@@ -320,10 +320,31 @@ function renderTasks(){
     const nextTxt = st.next ? 'Next ' + fmtWhen(st.next) : '';
     const sum = st.s === 'missed' ? `No report for the run due ${fmtWhen(st.prev)}.` : last ? (last.summary || last.title || '') : (t.note || 'No reports yet');
     const badge = (st.isNew ? '<span class="badge new">New</span>' : '') + (st.s !== 'ok' ? `<span class="badge st">${esc(st.label)}</span>` : '');
-    return `<li><a class="task s-${st.s}" href="#task-${esc(t.id)}"><span class="dot" aria-hidden="true"></span><span><span class="name">${esc(t.name)}</span>${badge}</span><span class="when">${esc(lastTxt)}${lastTxt && nextTxt ? '<br>' : ''}${esc(nextTxt)}</span><span class="sum">${esc(sum)}</span></a></li>`;
+    const ct = costText(t);
+    return `<li><a class="task s-${st.s}" href="#task-${esc(t.id)}"><span class="dot" aria-hidden="true"></span><span><span class="name">${esc(t.name)}</span>${badge}</span><span class="when">${esc(lastTxt)}${lastTxt && nextTxt ? '<br>' : ''}${esc(nextTxt)}</span><span class="sum">${esc(sum)}${ct ? `<span class="cost">${esc(ct)}</span>` : ''}</span></a></li>`;
   }).join('');
   const live = S.tasks.filter(t => t.activeSince).length;
-  $('#tasks-note').textContent = live < S.tasks.length ? `${live} of ${S.tasks.length} reporting here` : '';
+  const wk = S.tasks.reduce((s, t) => s + (costOf(t)?.week || 0), 0);
+  $('#tasks-note').textContent = [live < S.tasks.length ? `${live} of ${S.tasks.length} reporting here` : '', wk ? `about ${usd(wk)} a week in total` : ''].filter(Boolean).join(', ');
+}
+
+/* ---------- task cost (config/costs, written by the coordinator from session usage) ---------- */
+const usd = v => '$' + (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(2) : v.toFixed(v >= 0.1 ? 2 : 3));
+const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n));
+function runsPerWeek(t){
+  if (!t.cron || t.enabled === false) return 0;
+  let n = 0, at = Date.now(); const end = at + 28 * DAY;
+  for (let k = 0; k < 400; k++) { const nx = cronStep(t.cron, t.tz || TZ, at, 1); if (!nx || nx > end) break; n++; at = nx; }
+  return n / 4;
+}
+function costOf(t){
+  const c = S.costs?.tasks?.[t.id];
+  if (!c || !(typeof c.avgUsd === 'number' && isFinite(c.avgUsd))) return null;
+  return {...c, week: c.avgUsd * runsPerWeek(t)};
+}
+function costText(t){
+  const c = costOf(t); if (!c) return '';
+  return `≈ ${usd(c.avgUsd)} a run${c.avgTokens ? ` (${fmtTok(c.avgTokens)} tokens)` : ''}${c.week ? `, ${usd(c.week)} a week` : ''}`;
 }
 
 /* ---------- task detail ---------- */
@@ -417,7 +438,7 @@ function renderTaskDetail(){
   const st = taskState(t);
   $('#td-title').textContent = t.name;
   renderTodo(t);
-  $('#td-sched').innerHTML = esc([t.scheduleText, st.next ? 'next ' + fmtWhen(st.next) : ''].filter(Boolean).join(', ')) + (t.page && isHttps(t.page.url) ? ` · <a href="${esc(t.page.url)}" target="_blank" rel="noopener noreferrer">${esc(t.page.label || 'Open page')}</a>` : '');
+  $('#td-sched').innerHTML = esc([t.scheduleText, st.next ? 'next ' + fmtWhen(st.next) : '', costText(t) ? costText(t) + (S.costs?.updatedAt ? ' (from ' + (costOf(t).runs || '?') + ' runs, updated ' + fmtWhen(Date.parse(S.costs.updatedAt)) + ')' : '') : ''].filter(Boolean).join(', ')) + (t.page && isHttps(t.page.url) ? ` · <a href="${esc(t.page.url)}" target="_blank" rel="noopener noreferrer">${esc(t.page.label || 'Open page')}</a>` : '');
   const runs = st.runs;
   if (!runs.find(r => r.id === S.runId)) S.runId = runs[0]?.id || null;
   $('#td-runs').innerHTML = runs.length ? runs.map(r => {
@@ -1147,7 +1168,7 @@ $('#fit').addEventListener('keydown', e => {
   commitOrder(list);
   document.querySelector(`#fit .ex-list[data-s="${CSS.escape(s)}"] .ex[data-id="${CSS.escape(id)}"] .drag`)?.focus();
 });
-const planKey = () => [S.cache.plan?.sig || (S.plan ? JSON.stringify(S.plan).length : 0), planDay, S.src.plan?.readAt, S.src.plan?.err, S.loaded.plan, localISO(), JSON.stringify(S.planOps), !!S.mcp].join('|');
+const planKey = () => [S.cache.plan?.sig || (S.plan ? JSON.stringify(S.plan).length : 0), planDay, S.src.plan?.readAt, S.src.plan?.err, S.loaded.plan, localISO(), JSON.stringify(S.planOps), !!S.mcp, tDate()].join('|');
 function renderPlan(){
   const el = $('#fit');
   const P = planView();
@@ -1164,8 +1185,12 @@ function renderPlan(){
   const dayItems = d => (sched.find(x => x.day === d)?.items) || [];
   const ph = curPhase(P), g = P.goals || {}, fm = g.four_mijl || {};
   const nextTest = (P.test_runs || []).find(t => t.date >= localISO());
-  const mins = (P.daily_minimums || []).filter(m => !Array.isArray(m.days) || m.days.includes(today));
-  const tk = S.ticks[localISO()] || {};
+  const tdISO = tDate(), tdKey = DKEYS[new Date(dayMs(tdISO)).getDay()], tdToday = tdISO === localISO();
+  const tdName = tdToday ? 'today' : fmtDay(dayMs(tdISO), {weekday: 'short', day: 'numeric', month: 'short'});
+  const mins = (P.daily_minimums || []).filter(m => !Array.isArray(m.days) || m.days.includes(tdKey));
+  const tk = S.ticks[tdISO] || {};
+  const tickCount = d => Object.entries(S.ticks[d] || {}).filter(([k, v]) => v === true).length;
+  const strip = Array.from({length: 7}, (_, k) => localISO(new Date(Date.now() - k * DAY))).map((d, k) => `<button type="button" data-tdate="${d}" aria-pressed="${d === tdISO}">${k === 0 ? 'Today' : k === 1 ? 'Yesterday' : esc(fmtDay(dayMs(d), {weekday: 'short', day: 'numeric'}))}${tickCount(d) ? `<span class="tc">${tickCount(d)}</span>` : ''}</button>`).join('');
   const slug = h => String(h).toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const selItems = dayItems(planDay);
   const sessions = selItems.filter(i => i.type === 'session' && P.sessions?.[i.ref]);
@@ -1187,13 +1212,14 @@ function renderPlan(){
       </div>
     </div>
     <div class="a-done">
-      <h3 style="margin-bottom:4px">Done today <span class="stamp tk-stamp">${tickStamp()}</span></h3>
+      <h3 style="margin-bottom:4px">Done ${esc(tdName)} <span class="stamp tk-stamp">${tickStamp()}</span></h3>
+      <div class="tick-days" role="group" aria-label="Day to log">${strip}<label class="tk-older">Other day<input type="date" id="tk-date" max="${localISO()}" value="${tdISO}"></label></div>
       <p class="small muted" style="margin:0 0 4px">Tick what you actually did, planned or not.</p>
-      <ul class="ticks">${doneItems(P, dayItems(today)).map(d => tickLi(d.key, d.label, d.planned ? 'planned today' : '', tk)).join('')}</ul>
+      <ul class="ticks">${doneItems(P, dayItems(tdKey)).map(d => tickLi(d.key, d.label, d.planned ? 'planned ' + (tdToday ? 'today' : 'that day') : '', tk)).join('')}</ul>
     </div>
     <div class="a-mins">
-      <h3 style="margin-bottom:4px">Daily minimums <span class="stamp tk-stamp">${tickStamp()}</span></h3>
-      <ul class="ticks">${mins.map(m => tickLi(slug(m.habit), m.habit, m.target || '', tk)).join('') || '<li class="muted">None today.</li>'}</ul>
+      <h3 style="margin-bottom:4px">Daily minimums${tdToday ? '' : ', ' + esc(tdName)} <span class="stamp tk-stamp">${tickStamp()}</span></h3>
+      <ul class="ticks">${mins.map(m => tickLi(slug(m.habit), m.habit, m.target || '', tk)).join('') || '<li class="muted">None that day.</li>'}</ul>
     </div>
   </div>
   <div class="sec-h band-gap"><h2>Week plan</h2></div>
@@ -1221,14 +1247,23 @@ function watchFigures(root){
   for (const svg of root.querySelectorAll('svg[data-fig]')) figIO.observe(svg);
 }
 function el_fitReset(){ $('#fit')._key = null; renderPlan(); }
+let tickDate = null;
+const tDate = () => tickDate && tickDate <= localISO() ? tickDate : localISO();
+async function setTickDate(d){
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > localISO()) return;
+  tickDate = d === localISO() ? null : d;
+  if (S.db && !S.ticks[d]) { try { const s = await S.db.doc('ticks/' + d).get(); if (s.exists) S.ticks[d] = s.data(); } catch {} }
+  $('#fit')._key = null; renderPlan();
+}
 function tickStamp(){
-  const at = S.ticks[localISO()]?.updatedAt;
+  const at = S.ticks[tDate()]?.updatedAt;
   return at && !isNaN(Date.parse(at)) ? '(last saved ' + fmtTime(Date.parse(at)) + ')' : '';
 }
 $('#fit').addEventListener('click', e => {
   const d = e.target.closest('button[data-day]'); if (d) { planDay = d.dataset.day; renderPlan(); document.querySelector('#fit .days').scrollIntoView({block: 'nearest'}); return; }
   if (e.target.closest('#p-refresh')) { loadOneDrive(true); return; }
   if (e.target.closest('#plan-save')) { savePlan(); return; }
+  const td = e.target.closest('[data-tdate]'); if (td) { setTickDate(td.dataset.tdate); return; }
   if (e.target.closest('#plan-discard')) { S.planOps = []; savePlanOps(); planMsg = null; el_fitReset(); return; }
   const mk = e.target.closest('.mk-main');
   if (mk) { opSwap(mk.dataset.ex, mk.dataset.alt); planMsg = null; el_fitReset(); return; }
@@ -1248,13 +1283,16 @@ $('#fit').addEventListener('input', e => {
 });
 $('#fit').addEventListener('change', async e => {
   const c = e.target.closest('input[data-tick]'); if (!c || !S.db) return;
-  const date = localISO(), prev = S.ticks[date], cur = {...(prev || {})}; cur[c.dataset.tick] = c.checked;
+  const date = tDate(), prev = S.ticks[date], cur = {...(prev || {})}; cur[c.dataset.tick] = c.checked;
   cur.date = date; cur.updatedAt = new Date().toISOString();
   S.ticks[date] = cur;
   try { await S.db.doc('ticks/' + date).set(cur); }
   catch { c.checked = !c.checked; S.ticks[date] = prev; }
   for (const st of document.querySelectorAll('.tk-stamp')) st.textContent = tickStamp();
+  const b = document.querySelector(`#fit [data-tdate="${date}"]`);
+  if (b) { const n = Object.entries(cur).filter(([k, v]) => v === true).length; let s = b.querySelector('.tc'); if (n && !s) { s = document.createElement('span'); s.className = 'tc'; b.appendChild(s); } if (s) { if (n) s.textContent = n; else s.remove(); } }
 });
+$('#fit').addEventListener('change', e => { if (e.target.id === 'tk-date') setTickDate(e.target.value); });
 
 /* ---------- OneDrive via the Microsoft 365 connector ---------- */
 const OD_ROOT = 'file:///17DCB4DD624545F0/Documenten/health/';
@@ -1413,6 +1451,73 @@ function measDialog(){
   });
 }
 $('#edit-meas').addEventListener('click', measDialog);
+
+/* ---------- body stats (stable values: height, wingspan, ...) in db config/body ---------- */
+function renderBody(){
+  const el = $('#body-stats'); if (!el) return;
+  const fs = Array.isArray(S.body?.fields) ? S.body.fields : [];
+  el.innerHTML = fs.length ? fs.map(f => `<div class="card stat"><div class="small muted">${esc(f.label)}</div><div class="v num" style="font-size:22px">${esc(f.value || '–')} <small>${esc(f.value ? f.unit || '' : '')}</small></div>${f.note ? `<div class="d">${esc(f.note)}</div>` : ''}</div>`).join('')
+    : `<div class="empty" style="grid-column:1/-1">${S.loaded.body ? 'No body stats yet. Use the cogwheel to add height, wingspan and so on.' : 'Loading'}</div>`;
+}
+function bodyDialog(){
+  let list = (Array.isArray(S.body?.fields) ? S.body.fields : []).map(f => ({...f}));
+  const rows = () => list.map((f, i) => `<div class="bd-row"><label>Name<input class="b-l" data-i="${i}" type="text" maxlength="40" value="${esc(f.label)}"></label><label>Value<input class="b-v" data-i="${i}" type="text" maxlength="30" value="${esc(f.value || '')}"></label><label>Unit<input class="b-u" data-i="${i}" type="text" maxlength="12" value="${esc(f.unit || '')}"></label><label class="bd-note">Note<input class="b-n" data-i="${i}" type="text" maxlength="80" value="${esc(f.note || '')}"></label><button class="btn" type="button" data-rm="${i}">Remove</button></div>`).join('');
+  openDialog(`<h2 id="dlg-h">Body stats</h2><p class="small muted">Values that barely change. Add any you like.</p><div id="b-rows">${rows()}</div>
+    <div class="actions"><button class="btn" type="button" id="b-add">Add a stat</button></div>
+    <div class="actions"><button class="btn primary" type="button" id="b-save">Save</button><button class="btn" type="button" id="b-cancel">Cancel</button><span class="msg" id="b-msg"></span></div>`, d => {
+    const sync = () => { for (const [c, k] of [['b-l', 'label'], ['b-v', 'value'], ['b-u', 'unit'], ['b-n', 'note']]) for (const i of d.querySelectorAll('.' + c)) list[+i.dataset.i][k] = i.value; };
+    const redraw = () => { d.querySelector('#b-rows').innerHTML = rows(); };
+    d.querySelector('#b-rows').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (!b) return; sync(); list.splice(+b.dataset.rm, 1); redraw(); });
+    d.querySelector('#b-add').addEventListener('click', () => { sync(); list.push({key: '', label: '', value: '', unit: 'cm'}); redraw(); const ls = d.querySelectorAll('.b-l'); ls[ls.length - 1]?.focus(); });
+    d.querySelector('#b-cancel').addEventListener('click', closeDialog);
+    d.querySelector('#b-save').addEventListener('click', async () => {
+      sync();
+      const used = new Set(), out = [];
+      for (const f of list) {
+        const label = f.label.trim(); if (!label) continue;
+        let key = f.key || label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'stat';
+        while (used.has(key)) key += '2';
+        used.add(key); out.push({key, label, value: f.value.trim(), unit: (f.unit || '').trim(), ...(f.note?.trim() ? {note: f.note.trim()} : {})});
+      }
+      try { await S.db.doc('config/body').set({fields: out, updatedAt: new Date().toISOString()}); S.body = {fields: out}; renderBody(); closeDialog(); }
+      catch { d.querySelector('#b-msg').textContent = 'Could not save.'; }
+    });
+  });
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-bodyedit]') && S.db) bodyDialog(); });
+
+/* ---------- pages (links) editor ---------- */
+function linksDialog(){
+  const orig = [...S.links].sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  let list = orig.map(l => ({id: l.id, label: l.label || '', url: l.url || '', note: l.note || ''}));
+  const rows = () => list.map((l, i) => `<div class="bd-row"><label>Name<input class="l-l" data-i="${i}" type="text" maxlength="60" value="${esc(l.label)}"></label><label class="bd-url">Address (https)<input class="l-u" data-i="${i}" type="url" maxlength="500" value="${esc(l.url)}"></label><label class="bd-note">Note<input class="l-n" data-i="${i}" type="text" maxlength="120" value="${esc(l.note)}"></label><button class="btn" type="button" data-rm="${i}">Remove</button></div>`).join('');
+  openDialog(`<h2 id="dlg-h">Pages</h2><p class="small muted">Links shown on the overview, in this order.</p><div id="l-rows">${rows()}</div>
+    <div class="actions"><button class="btn" type="button" id="l-add">Add a page</button></div>
+    <div class="actions"><button class="btn primary" type="button" id="l-save">Save</button><button class="btn" type="button" id="l-cancel">Cancel</button><span class="msg" id="l-msg"></span></div>`, d => {
+    const sync = () => { for (const [c, k] of [['l-l', 'label'], ['l-u', 'url'], ['l-n', 'note']]) for (const i of d.querySelectorAll('.' + c)) list[+i.dataset.i][k] = i.value; };
+    const redraw = () => { d.querySelector('#l-rows').innerHTML = rows(); };
+    d.querySelector('#l-rows').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (!b) return; sync(); list.splice(+b.dataset.rm, 1); redraw(); });
+    d.querySelector('#l-add').addEventListener('click', () => { sync(); list.push({id: null, label: '', url: '', note: ''}); redraw(); const ls = d.querySelectorAll('.l-l'); ls[ls.length - 1]?.focus(); });
+    d.querySelector('#l-cancel').addEventListener('click', closeDialog);
+    d.querySelector('#l-save').addEventListener('click', async () => {
+      sync();
+      const keep = list.filter(l => l.label.trim());
+      const bad = keep.find(l => l.url.trim() && !isHttps(l.url.trim()));
+      if (bad) { d.querySelector('#l-msg').textContent = `"${bad.label}" needs an address that starts with https://`; return; }
+      const used = new Set(keep.map(l => l.id).filter(Boolean));
+      try {
+        for (const [i, l] of keep.entries()) {
+          let id = l.id;
+          if (!id) { id = l.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'page'; while (used.has(id)) id += '-2'; used.add(id); }
+          await S.db.doc('links/' + id).set({label: l.label.trim(), url: l.url.trim(), ...(l.note.trim() ? {note: l.note.trim()} : {}), order: i + 1});
+        }
+        for (const o of orig) if (!keep.some(l => l.id === o.id)) await S.db.doc('links/' + o.id).delete();
+        closeDialog();
+      } catch { d.querySelector('#l-msg').textContent = 'Could not save all changes.'; }
+    });
+  });
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-linkedit]') && S.db) linksDialog(); });
 
 /* ---------- finance ---------- */
 /* Reads "Financieel overzicht 2027.xlsx" (sheets 1-4) as text through the Microsoft 365 connector and shows it with
@@ -1641,7 +1746,7 @@ function route(){
 }
 function renderView(){
   if (S.view === 'task') renderTaskDetail();
-  else if (S.view === 'health') { renderHealth(); renderActivity(); }
+  else if (S.view === 'health') { renderHealth(); renderBody(); renderActivity(); }
   else if (S.view === 'fitness') renderPlan();
   else if (S.view === 'finance') renderFinance();
 }
@@ -1785,11 +1890,13 @@ async function start(){
   });
   sub(db.collection('ticks').where('date', '>=', localISO(new Date(Date.now() - 14*DAY))), 'ticks', s => {
     for (const d of s.docs) S.ticks[d.id] = d.data();
-    const tk = S.ticks[localISO()] || {};
+    const tk = S.ticks[tDate()] || {};
     for (const c of document.querySelectorAll('#fit input[data-tick]')) c.checked = !!tk[c.dataset.tick];
     for (const st of document.querySelectorAll('.tk-stamp')) st.textContent = tickStamp();
   });
   sub(db.collection('done'), 'done', s => { const m = {}; for (const d of s.docs) m[d.id] = d.data(); S.done = m; });
+  sub(db.doc('config/body'), 'body', s => { S.body = s.exists ? s.data() : {fields: []}; renderBody(); });
+  sub(db.doc('config/costs'), 'costs', s => { S.costs = s.exists ? s.data() : null; });
   sub(db.doc('config/seen'), 'seen', s => {
     const d = s.exists ? s.data() : {}; let changed = false;
     for (const [k, v] of Object.entries(d)) if (typeof v === 'string' && (!seen[k] || seen[k] < v)) { seen[k] = v; changed = true; }

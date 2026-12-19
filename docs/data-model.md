@@ -18,6 +18,8 @@ Limits: 25,000 documents per database, 256 KiB per document.
 | `cache/plan`, `cache/cardio`, `cache/daily`, `cache/finance` | source file | the page, after reading OneDrive |
 | `ticks/<YYYY-MM-DD>` | day | the page (daily minimums checkboxes) |
 | `config/garmin` | (single) | Claude (id of the Garmin sync trigger) |
+| `config/costs` | (single) | the coordinator, from session usage: `{updatedAt, tasks: {<taskId>: {runs, avgUsd, avgTokens?, lastUsd?}}}`, see "Task cost" below |
+| `config/body` | (single) | the page (cogwheel on Health): `{fields: [{key, label, value, unit, note?}], updatedAt}`, stable body data (height, wingspan, ...) |
 | `done/<taskId>--<itemId>` | item | the page (Done button): `{taskId, itemId, title, doneAt}`; tasks read it, see run-record.md |
 | `config/seen` | (single) | the page: `{taskId: ISO time of the newest report read, "bill:YYYY-MM": ISO time the yearly-bills notice was dismissed}`, shared between devices |
 
@@ -100,6 +102,22 @@ file's hash changes.
 ```
 
 `cache/finance` holds the parsed spreadsheet (`{sig, readAt, fin}`), see below.
+
+## Task cost
+
+Tasks cannot see their own usage; the figures come from the run sessions' usage records and are
+written to `config/costs` by whoever can read them (the coordinator), for example once a day:
+
+```json
+{"updatedAt": "2026-12-19T20:00:00Z",
+ "tasks": {"daily-market-report": {"runs": 8, "avgUsd": 0.42, "avgTokens": 310000, "lastUsd": 0.50}}}
+```
+
+`avgUsd` (average cost of one run, USD) is required for a task to show a figure; `runs` is how many
+runs the average is over; `avgTokens` (input + output + cache tokens, average per run) and `lastUsd`
+are optional. The page shows "about $X a run (N tokens), $Y a week" on each task and "about $Z a
+week in total" above the list, where the weekly figure is `avgUsd` times the number of runs the
+task's `cron` has in the next 4 weeks, divided by 4. Missing tasks simply show nothing.
 
 ## Fitness plan editing
 

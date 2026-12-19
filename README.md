@@ -12,6 +12,7 @@ Private personal dashboard, published as a Claude artifact with its own database
   and next run and a one-line result, a quick daily weigh-in form, and links to
   other Claude pages.
 - **Task detail** (`#task-<id>`): every reported run, with the full report rendered.
+- **Past days and stats**: the Fitness tab logs "Done" ticks for any of the last 7 days or a picked date; Health has a Body stats section (`config/body`); the Pages list has an editor.
 - **Fitness** edits: sets, reps, weights, order and main exercise can be changed and saved back into `workouts.json` (see docs/data-model.md).
 - **Finance** (`#finance`): read-only view of the finance spreadsheet in OneDrive (see docs/data-model.md). Upcoming yearly bills also show in the bell.
 - **Inbox** (`#inbox`) and **Social** (`#social`): the inbox/calendar and social-events reports in the same view, as tabs.
