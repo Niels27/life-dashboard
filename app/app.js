@@ -1059,15 +1059,15 @@ const IC = {
   abs: '<rect x="6" y="3" width="12" height="18" rx="4.5"/><path d="M12 3v18M6 9h12M6 15h12"/>',
   joint: '<rect x="2.5" y="8.2" width="19" height="7.6" rx="3.8" transform="rotate(-38 12 12)"/><path d="M10.2 12.2h.01M12 12h.01M13.8 11.8h.01" stroke-width="2.6"/>',
   run: '<circle cx="14.5" cy="4.8" r="1.9"/><path d="M8.5 21l3-6.5-3-2.5 3-4.5 4 3 3 1M8.5 11.5l-3.5 1.5"/>',
-  boulder: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><circle cx="9" cy="8" r="1.4" fill="currentColor"/><circle cx="15.5" cy="10.5" r="1.4" fill="currentColor"/><circle cx="9.5" cy="14.5" r="1.4" fill="currentColor"/><circle cx="15" cy="18" r="1.4" fill="currentColor"/><path d="M9 8l6.5 2.5-6 4 5.5 3.5" stroke-dasharray="1.5 2.2"/>',
+  boulder: '<rect x="3.5" y="3" width="17" height="18" rx="2.5"/><path d="M7.5 8.2c0-1.6 2.4-1.8 2.6-.3.2 1.3-2.6 1.9-2.6.3zM14 6.8c1.3-.8 3 .4 2.3 1.6-.7 1.1-2.8.3-2.3-1.6zM12.6 12.6c.9-1.3 3.2-.9 3.1.8-.1 1.4-2.8 1.5-3.1-.8zM6.8 15.2c.8-1 2.6-.5 2.4.9-.2 1.2-2.7 1-2.4-.9zM13.2 17.8c.7-.8 2.3-.4 2.1.8-.2 1-2.2.8-2.1-.8z"/>',
   skate: '<path d="M7.5 3h5v7.5l5 2.3A2.8 2.8 0 0120 15.4V17H7.5z"/><path d="M4 20.5h17M9.5 17v3.5M17 17v3.5"/>',
   sport: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3.2 3 3.2 14 0 17M12 3.5c-3.2 3-3.2 14 0 17"/>',
   rest: '<path d="M20 14.5A8 8 0 119.5 4a6.5 6.5 0 0010.5 10.5z"/>',
   cal: '<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
-  pushup: '<path d="M2.5 19.5h19M4 17l11.5-5.5M15.5 11.5l3 1M15.5 11.5V19.5"/><circle cx="19.5" cy="9.5" r="1.8"/>',
-  chinup: '<path d="M4 6.5h16M8 6.5V10M16 6.5V10"/><circle cx="12" cy="3.6" r="1.8"/><path d="M12 8.5v7.5M12 16l-2.2 4.5M12 16l2.2 4.5"/>',
-  hang: '<path d="M4 4h16M9.5 4v6M14.5 4v6"/><circle cx="12" cy="11.8" r="1.8"/><path d="M12 14v5M12 19l-1.8 2.5M12 19l1.8 2.5"/>',
-  steps: '<ellipse cx="8.5" cy="14.5" rx="2.6" ry="4.2"/><ellipse cx="15.5" cy="8.5" rx="2.6" ry="4.2"/><path d="M6 20.2h5M13 14.2h5"/>',
+  pushup: '<path d="M2.5 19.6h19"/><path d="M3.3 18.6L16.6 14.2"/><path d="M16.6 14.2V19.4"/><circle cx="20" cy="12.6" r="1.9"/>',
+  chinup: '<path d="M3 6.5h18"/><path d="M7.2 6.5l1.3 4.2L12 8.7l3.5 2 1.3-4.2"/><circle cx="12" cy="3.7" r="1.8"/><path d="M12 8.7V16M12 16l-2.4 4.8M12 16l2.4 4.8"/>',
+  hang: '<path d="M3 3.5h18"/><path d="M8.3 3.5L10.9 9.2M15.7 3.5L13.1 9.2"/><circle cx="12" cy="11.4" r="1.8"/><path d="M12 13.2V19M12 19l-1.7 2.6M12 19l1.7 2.6"/>',
+  steps: '<ellipse cx="8" cy="8.8" rx="2.5" ry="3.9"/><ellipse cx="8" cy="15.6" rx="1.8" ry="1.7"/><ellipse cx="16" cy="5.6" rx="2.5" ry="3.9"/><ellipse cx="16" cy="12.4" rx="1.8" ry="1.7"/>',
   egg: '<path d="M12 3c-3.6 0-6.5 6-6.5 10a6.5 6.5 0 0013 0c0-4-2.9-10-6.5-10z"/><path d="M9 14a3 3 0 003 3"/>',
   jar: '<path d="M8 3h8M9 3v4M15 3v4M7 7h10v13a1 1 0 01-1 1H8a1 1 0 01-1-1z"/><path d="M7 12h10"/>',
   tick: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.2l2.7 2.7L16 9.5"/>',
@@ -1158,12 +1158,12 @@ function targetIcon(name){
 }
 function targetsHtml(P){
   const T = P.targets_12_weeks; if (!T?.rows?.length) return '';
-  return `<div class="sec-h band-gap"><h2>Targets</h2><span class="small muted">by ${esc(T.by || '')}</span></div><div class="tg-grid">${T.rows.map(r => {
+  return `<div class="sec-h band-gap"><h2>Targets</h2><span class="small muted">by ${esc(T.by || '')}</span></div><ul class="tg-list">${T.rows.map(r => {
     const [ic, ty] = targetIcon(String(r.measure)), b = numVal(r.baseline), t = numVal(r.target);
     const pct = b && t != null ? Math.round(((t - b) / b) * 1000) / 10 : null;
-    const chip = pct == null || pct === 0 ? '' : `<span class="tg-pct">${pct > 0 ? icon('push', 'ic') : icon('pull', 'ic')}${pct > 0 ? '+' : '−'}${Math.abs(pct) >= 10 ? Math.round(Math.abs(pct)) : Math.abs(pct)}%</span>`;
-    return `<div class="tg t-${ty}"><span class="tg-ic">${icon(ic)}</span><div class="tg-b"><span class="tg-n">${esc(r.measure)}</span><span class="tg-v"><span class="tg-from">${esc(r.baseline)}</span><span class="tg-arrow" aria-hidden="true">→</span><b>${esc(r.target)}</b></span></div>${chip}</div>`;
-  }).join('')}</div>`;
+    const chip = pct == null || pct === 0 ? '<span class="tg-pct none"></span>' : `<span class="tg-pct">${pct > 0 ? icon('push', 'ic') : icon('pull', 'ic')}${pct > 0 ? '+' : '−'}${Math.abs(pct) >= 10 ? Math.round(Math.abs(pct)) : Math.abs(pct)}%</span>`;
+    return `<li class="tg t-${ty}"><span class="tg-ic">${icon(ic)}</span><span class="tg-n">${esc(r.measure)}</span><span class="tg-v"><span class="tg-from">${esc(r.baseline)}</span><span class="tg-arrow" aria-hidden="true">→</span><b>${esc(r.target)}</b></span>${chip}</li>`;
+  }).join('')}</ul>`;
 }
 function itemLine(P, it){
   const ph = curPhase(P);
@@ -1497,7 +1497,8 @@ function renderPlan(){
   const mins = (P.daily_minimums || []).filter(m => !Array.isArray(m.days) || m.days.includes(tdKey));
   const tk = S.ticks[tdISO] || {};
   const tickCount = d => Object.entries(S.ticks[d] || {}).filter(([k, v]) => v === true).length;
-  const strip = Array.from({length: 7}, (_, k) => localISO(new Date(Date.now() - k * DAY))).reverse().map(d => { const k = Math.round((dayMs(localISO()) - dayMs(d)) / DAY); return `<button type="button" data-tdate="${d}" aria-pressed="${d === tdISO}" class="${k === 0 ? 'is-today' : ''}" aria-label="${esc(fmtDay(dayMs(d), {weekday: 'long', day: 'numeric', month: 'long'}))}${k === 0 ? ', today' : ''}"><span class="wd">${esc(fmtDay(dayMs(d), {weekday: 'short'}))}</span><span class="dn">${esc(fmtDay(dayMs(d), {day: 'numeric'}))}</span><span class="tc${tickCount(d) ? '' : ' none'}">${tickCount(d) || ''}</span></button>`; }).join('');
+  const wk0 = weekStart(dayMs(tdISO)), todayISO = localISO();
+  const strip = Array.from({length: 7}, (_, i) => localISO(new Date(wk0 + i * DAY))).map((d, i) => { const fut = d > todayISO; return `<button type="button" data-tdate="${d}" aria-pressed="${d === tdISO}" class="d-${i + 1}${d === todayISO ? ' is-today' : ''}"${fut ? ' disabled' : ''} aria-label="${esc(fmtDay(dayMs(d), {weekday: 'long', day: 'numeric', month: 'long'}))}${d === todayISO ? ', today' : ''}"><span class="wd">${esc(fmtDay(dayMs(d), {weekday: 'short'}))}</span><span class="dn">${esc(fmtDay(dayMs(d), {day: 'numeric'}))}</span><span class="tc${tickCount(d) ? '' : ' none'}">${tickCount(d) || ''}</span></button>`; }).join('');
   const slug = h => String(h).toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const selItems = dayItems(planDay);
   const sessions = selItems.filter(i => i.type === 'session' && P.sessions?.[i.ref]);
@@ -1529,7 +1530,7 @@ function renderPlan(){
     </div>
   </div>
   <div class="sec-h band-gap"><h2>Week plan</h2></div>
-  <div class="days" role="group" aria-label="Day">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => `<button type="button" data-day="${d}" aria-pressed="${d === planDay}" class="${d === today ? 'today' : ''}"><span class="dh"><b>${esc(d)}</b>${d === today ? '<span class="dtoday">Today</span>' : ''}</span>${dayItems(d).map(i => `<span class="dl t-${itemType(P, i)}">${icon(itemType(P, i))}<span>${esc(shortLabel(P, i))}</span></span>`).join('') || '<span class="dl t-rest muted">Free</span>'}</button>`).join('')}</div>
+  <div class="days" role="group" aria-label="Day">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => `<button type="button" data-day="${d}" aria-pressed="${d === planDay}" class="d-${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].indexOf(d) + 1}${d === today ? ' today' : ''}"><span class="dh"><b>${esc(d)}</b>${d === today ? '<span class="dtoday">Today</span>' : ''}</span>${dayItems(d).map(i => `<span class="dl t-${itemType(P, i)}">${icon(itemType(P, i))}<span>${esc(shortLabel(P, i))}</span></span>`).join('') || '<span class="dl t-rest muted">Free</span>'}</button>`).join('')}</div>
   <h3 style="margin-bottom:8px">${esc(DNAMES[planDay])}</h3>
   <ul class="plan-items">${selItems.map(it => planLi(P, it)).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
   ${sessions.map(i => { const s = P.sessions[i.ref]; return `<div class="sess"><div class="sec-h" style="margin-bottom:8px"><h3><span class="sess-ic t-${itemType(P, i)}">${icon(itemType(P, i))}</span>${esc(dispTitle(s.title))}</h3><span class="small muted">${esc(s.duration || '')}</span></div>${s.warmup ? `<div class="sess-note"><b>Warm-up</b><p>${esc(s.warmup)}</p></div>` : ''}<div class="ex-list" data-s="${esc(i.ref)}">${(s.items || []).map((it, j, arr) => exRow(P, it, i.ref, itemIds(arr)[j], used)).join('')}</div>${s.after ? `<div class="sess-note"><b>Afterwards</b><p>${esc(s.after)}</p></div>` : ''}</div>`; }).join('')}

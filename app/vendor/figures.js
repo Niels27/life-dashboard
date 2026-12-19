@@ -374,7 +374,7 @@
     timing: [1.4, 0.2, 1, 0.3],
   });
   fig("chest_dip", {
-    props: [{ line: [106, 87, 106, 140] }, { anchor: [106, 84] }],
+    props: [{ line: [106, 87, 106, 140] }, { hbar: [90, 122, 85] }],
     a: { hip: [102, 76], t: 5, hand: [106, 82], foot: [80, 104] },
     b: { hip: [96, 98], t: 25, foot: [74, 124] },
     timing: [1.6, 0.2, 1.1, 0.3],
@@ -563,9 +563,9 @@
     timing: [2, 0.5, 1.2, 0.4],
   });
   fig("step_up", {
-    props: [{ step: [112, 152, 114] }], objects: [{ type: "db", at: "both" }],
-    a: { hip: [98, 80], t: 8, foot: [128, 111], foot2: [94, 137], fa: 90, fa2: 90 },
-    b: { hip: [124, 52], t: 4, foot2: [120, 104] },
+    props: [{ step: [112, 156, 100] }], objects: [{ type: "db", at: "both" }],
+    a: { hip: [100, 76], t: 6, foot: [130, 97], foot2: [96, 137], fa: 90, fa2: 90 },
+    b: { hip: [128, 38], t: 3, foot2: [122, 80] },
   });
   fig("bulgarian_split_squat", {
     props: [{ bench: [24, 74, 104] }], objects: [{ type: "db", at: "both" }],
@@ -662,19 +662,21 @@
   });
 
   // Pull
-  const CHIN_A = { hip: [98, 80], t: 0, hand: [100, 1], foot: [84, 108] };
-  const CHIN_B = { hip: [103, 56], t: -6, foot: [89, 84] };
-  fig("chin_up", { props: [{ bar: [100, 0] }], a: CHIN_A, b: CHIN_B, timing: [1.2, 0.4, 2, 0.5] });
-  fig("chin_up_negative", { props: [{ bar: [100, 0] }], a: CHIN_A, b: CHIN_B, timing: [0.7, 0.4, 5, 0.6] });
+  // Front view, hands on a horizontal bar a little wider than the shoulders, legs hanging with the knees slightly bent.
+  const BAR = { hbar: [52, 148, 12] };
+  const CHIN_A = { hip: [100, 90], t: 0, hand: [78, 12], foot: [93, 150] };
+  const CHIN_B = { hip: [100, 54], t: 0, hand: [80, 12], foot: [93, 114] };
+  fig("chin_up", { view: "front", noFloor: true, props: [BAR], a: CHIN_A, b: CHIN_B, timing: [1.2, 0.4, 2, 0.5] });
+  fig("chin_up_negative", { view: "front", noFloor: true, props: [BAR], a: CHIN_A, b: CHIN_B, timing: [0.7, 0.4, 5, 0.6] });
   fig("band_chin_up", {
-    props: [{ bar: [100, 0] }], cables: [{ from: "knee", to: [100, 0] }], a: CHIN_A, b: CHIN_B, timing: [1.2, 0.4, 2, 0.5],
+    view: "front", noFloor: true, props: [BAR], cables: [{ from: "knee", to: [100, 12] }], a: CHIN_A, b: CHIN_B, timing: [1.2, 0.4, 2, 0.5],
   });
-  fig("flexed_arm_hang", { props: [{ bar: [100, 0] }], a: Object.assign({}, CHIN_A, CHIN_B) });
-  fig("dead_hang", { props: [{ bar: [100, 0] }], a: CHIN_A });
+  fig("flexed_arm_hang", { view: "front", noFloor: true, props: [BAR], a: Object.assign({}, CHIN_A, CHIN_B) });
+  fig("dead_hang", { view: "front", noFloor: true, props: [BAR], a: CHIN_A });
   fig("scapular_pull_up", {
-    props: [{ bar: [100, 0] }],
-    a: Object.assign({}, CHIN_A, { hip: [98, 82] }),
-    b: { hip: [98, 75], foot: [84, 103] },
+    view: "front", noFloor: true, props: [BAR],
+    a: CHIN_A,
+    b: { hip: [100, 84], foot: [93, 144] },
     timing: [0.8, 0.6, 1, 0.4],
   });
   fig("ring_row", {
@@ -820,7 +822,7 @@
     if (w / h < 1.25) w = h * 1.25; else h = w / 1.25;
     if (w >= 200) return (VB[key] = FULL);
     let x = (x0 + x1) / 2 - w / 2, y = (y0 + y1) / 2 - h / 2;
-    x = Math.min(Math.max(x, 0), 200 - w); y = Math.min(Math.max(y, -10), 150 - h);
+    x = Math.min(Math.max(x, 0), 200 - w); y = Math.min(Math.max(y, -30), 175 - h);
     return (VB[key] = [x, y, w, h].map((n) => Math.round(n * 10) / 10));
   }
 

@@ -292,24 +292,11 @@ h3 .h-sub{font:400 13px Inter,system-ui,sans-serif;color:var(--mute);margin-left
 .days .dh b{font-size:15px}
 .days .dtoday{font-size:11px;font-weight:700;letter-spacing:.02em;padding:1px 7px;border-radius:99px;background:var(--blue);color:var(--bg)}
 .days button.today{border-color:var(--blue);box-shadow:inset 0 2px 0 var(--blue)}
-.days button[aria-pressed=true]{background:var(--blue-wash);border-color:var(--blue)}
 .days .dl{display:flex;align-items:center;gap:6px;color:var(--tc);font-weight:600;line-height:1.2;min-width:0}
 .days .dl>span{color:var(--ink);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .days .dl.muted>span{color:var(--mute)}
 .days .dl svg{width:16px;height:16px}
 /* done today */
-.tick-days{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;align-items:stretch}
-.tick-days button{font:inherit;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:44px;flex:1 1 44px;padding:6px 4px 5px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
-.tick-days .wd{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
-.tick-days .dn{font-size:17px;font-weight:600;line-height:1.2}
-.tick-days .tc{font-size:11px;font-weight:700;min-width:18px;height:16px;border-radius:8px;background:var(--hover);display:inline-flex;align-items:center;justify-content:center;padding:0 5px}
-.tick-days .tc.none{background:transparent}
-.tick-days button.is-today .dn{color:var(--blue)}
-.tick-days button.is-today{border-color:var(--blue)}
-.tick-days button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:var(--bg)}
-.tick-days button[aria-pressed=true] .wd,.tick-days button[aria-pressed=true] .dn{color:var(--bg)}
-.tick-days button[aria-pressed=true] .tc.none{background:transparent}
-.tick-days button[aria-pressed=true] .tc{background:rgba(255,255,255,.28);color:var(--bg)}
 .tk-older{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;flex:1 1 64px;min-width:64px;padding:6px 6px;border-radius:12px;border:1px dashed var(--mute);color:var(--mute);font-size:12px;cursor:pointer}
 .tk-older:hover{color:var(--ink);border-color:var(--ink)}
 .tk-older input{position:absolute;inset:0;opacity:0;width:100%;min-height:0;height:100%;cursor:pointer}
@@ -404,23 +391,46 @@ details.how>summary .muted{font-weight:400}
 .lv-k{font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;background:var(--hover);white-space:nowrap}
 .rc-t .pill{display:none}
 /* targets */
-.tg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
-.tg{position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--tc);border-radius:12px;background:var(--panel)}
-.tg-ic{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:11px;background:color-mix(in srgb,var(--tc) 16%,transparent);color:var(--tc);flex:none}
-.tg-ic svg{width:21px;height:21px}
-.tg-b{display:grid;gap:2px;min-width:0;flex:1}
-.tg-n{font-size:14px;color:var(--mute)}
-.tg-v{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
-.tg-v b{font-size:20px;font-variant-numeric:tabular-nums}
-.tg-from{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
-.tg-arrow{color:var(--mute)}
-.tg-pct{display:inline-flex;align-items:center;gap:2px;font-size:13px;font-weight:700;padding:3px 9px;border-radius:99px;background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok);flex:none}
-.tg-pct svg{width:13px;height:13px;stroke-width:2.4}
 /* daily minimums: big faded icon as part of the card */
 .ticks li.mn{position:relative;overflow:hidden}
 .mn-bg{position:absolute;right:46px;top:50%;transform:translateY(-50%);width:74px;height:74px;color:var(--tc);opacity:.15;pointer-events:none}
 .mn-bg svg{width:100%;height:100%;stroke-width:1.5}
 .ticks li.mn label{padding-right:58px;position:relative}
+
+/* weekday colours: Mon red, Tue blue, Wed orange, Thu purple, Fri yellow, Sat grey, Sun white */
+.d-1{--dc:#e5484d;--dl:12%;--dd:15%}.d-2{--dc:#3b82f6;--dl:12%;--dd:15%}.d-3{--dc:#f08a24;--dl:13%;--dd:16%}.d-4{--dc:#9b5de5;--dl:12%;--dd:16%}.d-5{--dc:#e6b800;--dl:15%;--dd:15%}.d-6{--dc:#8a909c;--dl:16%;--dd:18%}.d-7{--dc:#ffffff;--dl:100%;--dd:12%}
+.days button[class*=d-],.tick-days button[class*=d-]{background:light-dark(color-mix(in srgb,var(--dc) var(--dl),var(--panel)),color-mix(in srgb,var(--dc) var(--dd),var(--panel)))}
+.days button[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+.days button.today[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink),inset 0 2px 0 var(--blue)}
+/* done today: one row, Monday to Sunday */
+.tick-days{display:flex;flex-wrap:nowrap;gap:5px;margin:0 0 12px;align-items:stretch}
+.tick-days button{font:inherit;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0;flex:1 1 0;padding:6px 2px 5px;border-radius:12px;border:1px solid var(--line);color:var(--ink);cursor:pointer}
+.tick-days button:disabled{opacity:.4;cursor:default}
+.tick-days .wd{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.tick-days .dn{font-size:17px;font-weight:600;line-height:1.2}
+.tick-days .tc{font-size:11px;font-weight:700;min-width:18px;height:16px;border-radius:8px;background:var(--hover);display:inline-flex;align-items:center;justify-content:center;padding:0 5px}
+.tick-days .tc.none{background:transparent}
+.tick-days button.is-today{border:2px solid var(--blue);padding:5px 1px 4px}
+.tick-days button.is-today .dn{color:var(--blue)}
+.tick-days button.is-today .wd{color:var(--blue);font-weight:700}
+.tick-days button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink);border-color:var(--ink)}
+.tick-days button.is-today[aria-pressed=true]{border-color:var(--blue)}
+@media(max-width:420px){.tick-days{gap:3px}.tick-days .dn{font-size:15px}.tick-days .wd{font-size:10px}.tk-older{flex-basis:36px;min-width:36px}}
+/* targets: compact list */
+.tg-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tg{display:grid;grid-template-columns:34px minmax(0,1.3fr) minmax(0,1fr) 84px;align-items:center;gap:12px;padding:9px 14px;background:var(--panel)}
+.tg+.tg{border-top:1px solid var(--line)}
+.tg-ic{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;background:color-mix(in srgb,var(--tc) 16%,transparent);color:var(--tc)}
+.tg-ic svg{width:18px;height:18px}
+.tg-n{font-size:15px;min-width:0}
+.tg-v{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tg-v b{font-size:16px;font-variant-numeric:tabular-nums}
+.tg-from{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
+.tg-arrow{color:var(--mute)}
+.tg-pct{display:inline-flex;align-items:center;justify-content:center;gap:2px;font-size:13px;font-weight:700;padding:3px 8px;border-radius:99px;background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok);white-space:nowrap}
+.tg-pct.none{background:none}
+.tg-pct svg{width:13px;height:13px;stroke-width:2.4}
+@media(max-width:600px){.tg{grid-template-columns:30px minmax(0,1fr) auto;row-gap:2px}.tg-v{grid-column:2;grid-row:2}.tg-n{grid-column:2;grid-row:1}.tg-ic{grid-row:1/span 2}.tg-pct{grid-column:3;grid-row:1/span 2}}
 </style>
 </head>
 <body>
