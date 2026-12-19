@@ -385,6 +385,42 @@ details.how>summary .muted{font-weight:400}
   .ex.zoom>.ti{grid-column:1/3}.ex.zoom>.mu{grid-column:3}.ex.zoom>.sw,.ex.zoom>.nt{grid-column:1/-1}
   .ex.zoom>details.how{grid-row:auto}
 }
+
+.t-abs{--tc:light-dark(#b26b00,#f0b440)}.t-joint{--tc:light-dark(#b0407f,#e28cc2)}.t-boulder{--tc:light-dark(#a8552b,#e0905f)}.t-skate{--tc:light-dark(#0e7fa8,#5cc4ea)}
+.chip .gi{width:16px;height:16px;margin:-2px 8px 0 0;vertical-align:-2.5px;display:inline-block;opacity:.92;stroke-width:1.6}
+/* other day: small icon button */
+.tk-older{flex:0 0 44px;min-width:44px;padding:0;border-radius:12px}
+.tk-older svg{width:20px;height:20px}
+/* run levels */
+.lv{list-style:none;margin:6px 0 8px;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:4px;position:relative}
+.lv li{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;position:relative;z-index:1}
+.lv::before{content:"";position:absolute;left:10%;right:10%;top:15px;height:2px;background:var(--line)}
+.lv-n{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--panel);border:2px solid var(--line);font-weight:700;font-size:14px;color:var(--mute)}
+.lv-n svg{width:15px;height:15px}
+.lv li.done .lv-n{background:var(--ok);border-color:var(--ok);color:var(--bg)}
+.lv li.now .lv-n{background:var(--blue);border-color:var(--blue);color:var(--bg);box-shadow:0 0 0 4px var(--blue-wash)}
+.lv-t{font-size:11px;color:var(--mute);line-height:1.2}
+.lv li.now .lv-t{color:var(--ink);font-weight:600}
+.lv-k{font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;background:var(--hover);white-space:nowrap}
+.rc-t .pill{display:none}
+/* targets */
+.tg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
+.tg{position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--tc);border-radius:12px;background:var(--panel)}
+.tg-ic{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:11px;background:color-mix(in srgb,var(--tc) 16%,transparent);color:var(--tc);flex:none}
+.tg-ic svg{width:21px;height:21px}
+.tg-b{display:grid;gap:2px;min-width:0;flex:1}
+.tg-n{font-size:14px;color:var(--mute)}
+.tg-v{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tg-v b{font-size:20px;font-variant-numeric:tabular-nums}
+.tg-from{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
+.tg-arrow{color:var(--mute)}
+.tg-pct{display:inline-flex;align-items:center;gap:2px;font-size:13px;font-weight:700;padding:3px 9px;border-radius:99px;background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok);flex:none}
+.tg-pct svg{width:13px;height:13px;stroke-width:2.4}
+/* daily minimums: big faded icon as part of the card */
+.ticks li.mn{position:relative;overflow:hidden}
+.mn-bg{position:absolute;right:46px;top:50%;transform:translateY(-50%);width:74px;height:74px;color:var(--tc);opacity:.15;pointer-events:none}
+.mn-bg svg{width:100%;height:100%;stroke-width:1.5}
+.ticks li.mn label{padding-right:58px;position:relative}
 </style>
 </head>
 <body>

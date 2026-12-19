@@ -272,6 +272,7 @@ function goalEval(g){
 
 /* ---------- header strip ---------- */
 const alerted = new Set(); let baselineDone = false;
+const goalIcon = g => { const m = String(g.metric || ''); return /runsPerWeek/.test(m) ? 'run' : /km/i.test(m) ? 'route' : /bodyFat|fat/i.test(m) ? 'drop' : /weight/i.test(m) ? 'scale' : 'tape'; };
 function renderStrip(){
   const now = Date.now(), chips = [];
   if (!S.db && S.loaded.failed) { $('#strip').innerHTML = '<div class="chip alert"><b>Data unavailable</b><span>The dashboard database could not be reached.</span></div>'; return; }
@@ -291,21 +292,21 @@ function renderStrip(){
   if (S.loaded.health) {
     const today = localISO();
     const hasToday = S.health.some(h => h.date === today && typeof h.weight === 'number');
-    if (S.cfg.dailyWeigh !== false && !hasToday) chips.push('<button class="chip remind" type="button" data-act="weigh"><b>Weigh-in not logged</b><span>Nothing saved for today yet</span></button>');
+    if (S.cfg.dailyWeigh !== false && !hasToday) chips.push(`<button class="chip remind" type="button" data-act="weigh"><b>${icon('scale', 'gi')}Weigh-in not logged</b><span>Nothing saved for today yet</span></button>`);
     const every = S.cfg.measureEveryDays;
     if (every && S.cfg.measurements.length) {
       const lastM = sortedHealth().filter(h => h.m && Object.keys(h.m).length).pop();
       const days = lastM ? Math.floor((dayMs(today) - dayMs(lastM.date)) / DAY) : null;
-      if (days == null || days >= every) chips.push(`<button class="chip remind" type="button" data-act="measure"><b>Measurements due</b><span>${days == null ? 'None logged yet' : 'Last logged ' + days + ' days ago'}, every ${every} days</span></button>`);
+      if (days == null || days >= every) chips.push(`<button class="chip remind" type="button" data-act="measure"><b>${icon('tape', 'gi')}Measurements due</b><span>${days == null ? 'None logged yet' : 'Last logged ' + days + ' days ago'}, every ${every} days</span></button>`);
     }
   }
   for (const g of [...S.goals].filter(g => g.active !== false).sort((a,b) => (a.order ?? 0) - (b.order ?? 0))) {
     const e = goalEval(g);
     const head = g.label || (g.metric === 'runsPerWeek' ? `${fmtV(+g.target, 0)} ${+g.target === 1 ? 'run' : 'runs'} per week` : g.metric === 'kmPerWeek' ? `${fmtV(+g.target, 1)} km per week` : `${e.info.label} ${fmtV(+g.target, e.info.dec)} ${e.info.unit}`);
     const by = g.deadline ? ' by ' + fmtDay(dayMs(g.deadline), {day:'numeric', month:'short', year:'numeric'}) : '';
-    chips.push(`<button class="chip" type="button" data-goal="${esc(g.id)}"><span class="tag${e.off ? ' off' : ''}">${esc(e.tag || '')}</span><b>${esc(head + by)}</b><div class="bar"><i style="width:${Math.round(e.prog*100)}%"></i></div><span>${esc(e.text)}</span></button>`);
+    chips.push(`<button class="chip" type="button" data-goal="${esc(g.id)}"><span class="tag${e.off ? ' off' : ''}">${esc(e.tag || '')}</span><b>${icon(goalIcon(g), 'gi')}${esc(head + by)}</b><div class="bar"><i style="width:${Math.round(e.prog*100)}%"></i></div><span>${esc(e.text)}</span></button>`);
   }
-  if (S.loaded.goals) chips.push('<button class="chip" type="button" data-act="add-goal"><b>Add a goal</b><span>Weight, body fat, a measurement, runs or km per week</span></button>');
+  if (S.loaded.goals) chips.push(`<button class="chip" type="button" data-act="add-goal"><b>${icon('target', 'gi')}Add a goal</b><span>Weight, body fat, a measurement, runs or km per week</span></button>`);
   if (S.loaded.tasks && !bad && S.tasks.length) chips.unshift(`<div class="chip"><b>Tasks fine</b><span>${S.tasks.filter(t => t.enabled !== false).length} scheduled, none failed or missed</span></div>`);
   $('#strip').innerHTML = chips.join('') || '<div class="chip"><b>Loading</b><span>Connecting to your data</span></div>';
   document.title = (bad + newCount ? `(${bad + newCount}) ` : '') + 'Life dashboard';
@@ -1044,6 +1045,7 @@ const DNAMES = {Mon:'Monday', Tue:'Tuesday', Wed:'Wednesday', Thu:'Thursday', Fr
 let planDay = null;
 const figOk = k => !!(window.Figures && k && window.Figures.keys().includes(k));
 const figThumb = (k, cls) => figOk(k) ? window.Figures.thumb(k, cls || 'fig') : '';
+const runLevel = ph => (parseInt(String(ph?.name || ''), 10) || 0) + 1;
 function curPhase(P){
   const ph = Array.isArray(P.run_phases) ? P.run_phases : []; const t = localISO();
   return ph.find(p => p.start <= t && t <= p.end) || (ph.length && t < ph[0].start ? ph[0] : ph[ph.length - 1]) || null;
@@ -1051,30 +1053,48 @@ function curPhase(P){
 /* ---------- fitness look: type icons and muscle icons ---------- */
 const IC = {
   strength: '<path d="M6.5 7v10M3.5 9.5v5M17.5 7v10M20.5 9.5v5M6.5 12h11"/>',
-  push: '<path d="M3 12h11M10 7l5 5-5 5M20 5v14"/>',
-  pull: '<path d="M21 12H10M14 7l-5 5 5 5M4 5v14"/>',
+  push: '<path d="M12 20V5M6 10.5L12 4.5l6 6"/>',
+  pull: '<path d="M12 4v15M6 13.5l6 6 6-6"/>',
   legs: '<path d="M9.5 3.5L9 11l1.5 9M14.5 3.5L15 11l-1.5 9M7.5 20.5h4M12.5 20.5h4"/>',
-  core: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.5"/>',
-  prehab: '<path d="M12 5v14M5 12h14"/><rect x="4" y="4" width="16" height="16" rx="4"/>',
+  abs: '<rect x="6" y="3" width="12" height="18" rx="4.5"/><path d="M12 3v18M6 9h12M6 15h12"/>',
+  joint: '<rect x="2.5" y="8.2" width="19" height="7.6" rx="3.8" transform="rotate(-38 12 12)"/><path d="M10.2 12.2h.01M12 12h.01M13.8 11.8h.01" stroke-width="2.6"/>',
   run: '<circle cx="14.5" cy="4.8" r="1.9"/><path d="M8.5 21l3-6.5-3-2.5 3-4.5 4 3 3 1M8.5 11.5l-3.5 1.5"/>',
-  sport: '<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>',
+  boulder: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><circle cx="9" cy="8" r="1.4" fill="currentColor"/><circle cx="15.5" cy="10.5" r="1.4" fill="currentColor"/><circle cx="9.5" cy="14.5" r="1.4" fill="currentColor"/><circle cx="15" cy="18" r="1.4" fill="currentColor"/><path d="M9 8l6.5 2.5-6 4 5.5 3.5" stroke-dasharray="1.5 2.2"/>',
+  skate: '<path d="M7.5 3h5v7.5l5 2.3A2.8 2.8 0 0120 15.4V17H7.5z"/><path d="M4 20.5h17M9.5 17v3.5M17 17v3.5"/>',
+  sport: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3.2 3 3.2 14 0 17M12 3.5c-3.2 3-3.2 14 0 17"/>',
   rest: '<path d="M20 14.5A8 8 0 119.5 4a6.5 6.5 0 0010.5 10.5z"/>',
+  cal: '<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  pushup: '<path d="M2.5 19.5h19M4 17l11.5-5.5M15.5 11.5l3 1M15.5 11.5V19.5"/><circle cx="19.5" cy="9.5" r="1.8"/>',
+  chinup: '<path d="M4 6.5h16M8 6.5V10M16 6.5V10"/><circle cx="12" cy="3.6" r="1.8"/><path d="M12 8.5v7.5M12 16l-2.2 4.5M12 16l2.2 4.5"/>',
+  hang: '<path d="M4 4h16M9.5 4v6M14.5 4v6"/><circle cx="12" cy="11.8" r="1.8"/><path d="M12 14v5M12 19l-1.8 2.5M12 19l1.8 2.5"/>',
+  steps: '<ellipse cx="8.5" cy="14.5" rx="2.6" ry="4.2"/><ellipse cx="15.5" cy="8.5" rx="2.6" ry="4.2"/><path d="M6 20.2h5M13 14.2h5"/>',
+  egg: '<path d="M12 3c-3.6 0-6.5 6-6.5 10a6.5 6.5 0 0013 0c0-4-2.9-10-6.5-10z"/><path d="M9 14a3 3 0 003 3"/>',
+  jar: '<path d="M8 3h8M9 3v4M15 3v4M7 7h10v13a1 1 0 01-1 1H8a1 1 0 01-1-1z"/><path d="M7 12h10"/>',
+  tick: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.2l2.7 2.7L16 9.5"/>',
+  scale: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 9.5a4 4 0 018 0M12 9.5l2-2"/>',
+  tape: '<rect x="2.5" y="8" width="19" height="8.5" rx="1.5"/><path d="M6.5 8v3M10 8v4.5M13.5 8v3M17 8v4.5"/>',
+  drop: '<path d="M12 3.2c3.5 4.2 6 7.2 6 10.3a6 6 0 01-12 0c0-3.1 2.5-6.1 6-10.3z"/>',
+  route: '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6.5a3 3 0 000-6h-5a3 3 0 010-6H16"/>',
+  flag: '<path d="M6 21V4M6 5h11l-2.5 3.5L17 12H6"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6" fill="currentColor"/>',
   cal: '<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
 };
 const icon = (k, cls) => `<svg viewBox="0 0 24 24" class="${cls || 'ic'}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || IC.strength}</svg>`;
 /* Plan items get a type (colour and icon): strength sessions by what the title says. */
+const sportType = t => /boulder|climb/i.test(t) ? 'boulder' : /skat/i.test(t) ? 'skate' : 'sport';
+const dispTitle = t => String(t).replace(/^Prehab\b/i, 'Joint care');
 function itemType(P, it){
-  if (it.type === 'run') return it.kind === 'quality' ? 'run' : 'run';
-  if (it.type === 'sport') return 'sport';
+  if (it.type === 'run') return 'run';
+  if (it.type === 'sport') return sportType(it.text || '');
   if (it.type === 'session') {
     const t = String(P.sessions?.[it.ref]?.title || it.ref).toLowerCase();
-    return /prehab|mobility|ankle|wrist/.test(t) ? 'prehab' : /push/.test(t) ? 'push' : /pull/.test(t) ? 'pull' : /leg|squat/.test(t) ? 'legs' : /core|abs/.test(t) ? 'core' : 'strength';
+    return /prehab|mobility|ankle|wrist|joint/.test(t) ? 'joint' : /push/.test(t) ? 'push' : /pull/.test(t) ? 'pull' : /leg|squat/.test(t) ? 'legs' : /core|abs/.test(t) ? 'abs' : 'strength';
   }
   return 'rest';
 }
 function shortLabel(P, it){
-  if (it.type === 'session') return String(P.sessions?.[it.ref]?.title || it.ref).replace(/\s*\(.*$/, '');
-  if (it.type === 'run') return it.kind === 'quality' ? 'Hard run' : 'Easy run';
+  if (it.type === 'session') return dispTitle(String(P.sessions?.[it.ref]?.title || it.ref).replace(/\s*\(.*$/, ''));
+  if (it.type === 'run') return it.kind === 'quality' ? 'Faster run' : 'Easy run';
   if (it.type === 'sport') return String(it.text || 'Sport').replace(/\s+[\d.,]+\s*(h|hr|hours?|min)\b.*$/i, '');
   return 'Rest';
 }
@@ -1096,29 +1116,59 @@ const MU = {
   hams: [1, '<rect x="7.6" y="26.2" width="4" height="6" rx="1.6"/><rect x="12.4" y="26.2" width="4" height="6" rx="1.6"/>'],
   calves: [1, '<rect x="7.6" y="31.6" width="4" height="6" rx="1.6"/><rect x="12.4" y="31.6" width="4" height="6" rx="1.6"/>'],
   shin: [0, '<rect x="7.6" y="31.6" width="4" height="7" rx="1.6"/><rect x="12.4" y="31.6" width="4" height="7" rx="1.6"/>'],
+  hip: [0, '<rect x="7.4" y="20.2" width="9.2" height="3.4" rx="1.6"/>'], lowback: [1, '<rect x="8.2" y="16.2" width="7.6" height="5.4" rx="1.8"/>'],
   ankle: [0, '<rect x="7.6" y="35.8" width="4" height="3" rx="1.2"/><rect x="12.4" y="35.8" width="4" height="3" rx="1.2"/>'],
 };
 function muscleKey(n){
   const t = n.toLowerCase();
-  return /upper chest/.test(t) ? 'upchest' : /chest|pec/.test(t) ? 'chest' : /rear delt/.test(t) ? 'rdelt' : /delt|shoulder/.test(t) ? 'delt' : /bicep/.test(t) ? 'biceps' : /tricep/.test(t) ? 'triceps'
+  return /upper chest/.test(t) ? 'upchest' : /chest|pec/.test(t) ? 'chest' : /rear delt/.test(t) ? 'rdelt' : /delt|shoulder/.test(t) ? 'delt' : /bicep|brachialis/.test(t) ? 'biceps' : /tricep/.test(t) ? 'triceps'
     : /forearm|wrist/.test(t) ? 'forearm' : /grip/.test(t) ? 'grip' : /\blats?\b/.test(t) ? 'lats' : /mid back|upper back|trap|rhomboid/.test(t) ? 'midback' : /lower abs/.test(t) ? 'lowerabs' : /oblique/.test(t) ? 'obl'
-    : /core|abs|abdom/.test(t) ? 'core' : /glute/.test(t) ? 'glutes' : /hamstring/.test(t) ? 'hams' : /quad/.test(t) ? 'quads' : /calf|calves/.test(t) ? 'calves' : /shin|tibialis/.test(t) ? 'shin' : /ankle/.test(t) ? 'ankle' : null;
+    : /core|abs|abdom/.test(t) ? 'core' : /glute/.test(t) ? 'glutes' : /hamstring/.test(t) ? 'hams' : /quad/.test(t) ? 'quads' : /calf|calves/.test(t) ? 'calves' : /shin|tibialis/.test(t) ? 'shin' : /ankle/.test(t) ? 'ankle' : /lower back|erector/.test(t) ? 'lowback' : /\bhip/.test(t) ? 'hip' : null;
 }
 function muscleIcons(str){
   const seen = new Set(), out = [];
   for (const raw of String(str || '').split(',').map(x => x.trim()).filter(Boolean)) {
     const k = muscleKey(raw);
-    if (!k) { out.push(`<span class="mi mi-txt" tabindex="0" data-tip="${esc(raw)}">${esc(raw.split(' ')[0])}</span>`); continue; }
+    if (!k) { out.push(`<span class="mi mi-txt" tabindex="0" data-tip="${esc(raw)}">${esc(raw.length > 14 ? raw.slice(0, 13) + '…' : raw)}</span>`); continue; }
     if (seen.has(k + raw)) continue; seen.add(k + raw);
     const [back, hi] = MU[k];
     out.push(`<span class="mi" tabindex="0" role="img" aria-label="${esc(raw)}" data-tip="${esc(raw)}"><svg viewBox="0 0 24 40" aria-hidden="true"><g class="mi-o">${MU_BODY}</g><g class="mi-h">${hi}</g></svg>${back ? '<i>back</i>' : ''}</span>`);
   }
   return out.length ? `<div class="mu">${out.join('')}</div>` : '';
 }
+/* Run levels: the plan's five running phases, level 5 is race week. */
+function runLevels(P, ph){
+  const phs = Array.isArray(P.run_phases) ? P.run_phases : []; if (!phs.length) return '';
+  const cur = Math.max(0, phs.indexOf(ph)), nm = p => String(p.name).replace(/^\d+\s*/, '');
+  const nx = phs[cur + 1];
+  return `<div><span class="rc-k">Your level</span><ol class="lv">${phs.map((p, i) => `<li class="${i < cur ? 'done' : i === cur ? 'now' : ''}"><span class="lv-n">${i === phs.length - 1 ? icon('flag') : i + 1}</span><span class="lv-t">${esc(nm(p))}</span></li>`).join('')}</ol>
+    <b>Level ${cur + 1} of ${phs.length}: ${esc(nm(phs[cur]))}</b><span class="small muted">until ${esc(fmtDay(dayMs(phs[cur].end)))}</span>
+    <div class="rc-types"><div class="rc-t"><span class="lv-k">Easy run</span><span>${esc(phs[cur].easy || '–')}</span></div><div class="rc-t"><span class="lv-k">Faster run</span><span>${esc(phs[cur].quality || '–')}</span></div></div>
+    ${nx ? `<span class="small muted" style="margin-top:6px">Next, level ${cur + 2} (${esc(nm(nx))}) from ${esc(fmtDay(dayMs(nx.start)))}: ${esc(nx.quality || '')}</span>` : '<span class="small muted" style="margin-top:6px">Level 5 is race week: your goal.</span>'}</div>`;
+}
+/* Targets: baseline to target per measure, with the change in percent. */
+function numVal(v){
+  const t = String(v ?? '').trim(); let m = /^(\d+):(\d{2})$/.exec(t); if (m) return +m[1] * 60 + +m[2];
+  m = /^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/.exec(t); if (m) return (+m[1] + +m[2]) / 2;
+  m = /(\d+(?:\.\d+)?)/.exec(t); return m ? +m[1] : null;
+}
+function targetIcon(name){
+  const t = name.toLowerCase();
+  return /chin/.test(t) ? ['chinup', 'pull'] : /pull-?up/.test(t) ? ['chinup', 'pull'] : /push-?up/.test(t) ? ['pushup', 'push'] : /bench|press|squat|curl|row/.test(t) ? ['strength', 'push'] : /mijl|run|km/.test(t) ? ['run', 'run'] : /waist|hip|chest|thigh|arm/.test(t) ? ['tape', 'core'] : /weight|kg\b/.test(t) ? ['scale', 'joint'] : /fat/.test(t) ? ['drop', 'legs'] : ['target', 'rest'];
+}
+function targetsHtml(P){
+  const T = P.targets_12_weeks; if (!T?.rows?.length) return '';
+  return `<div class="sec-h band-gap"><h2>Targets</h2><span class="small muted">by ${esc(T.by || '')}</span></div><div class="tg-grid">${T.rows.map(r => {
+    const [ic, ty] = targetIcon(String(r.measure)), b = numVal(r.baseline), t = numVal(r.target);
+    const pct = b && t != null ? Math.round(((t - b) / b) * 1000) / 10 : null;
+    const chip = pct == null || pct === 0 ? '' : `<span class="tg-pct">${pct > 0 ? icon('push', 'ic') : icon('pull', 'ic')}${pct > 0 ? '+' : '−'}${Math.abs(pct) >= 10 ? Math.round(Math.abs(pct)) : Math.abs(pct)}%</span>`;
+    return `<div class="tg t-${ty}"><span class="tg-ic">${icon(ic)}</span><div class="tg-b"><span class="tg-n">${esc(r.measure)}</span><span class="tg-v"><span class="tg-from">${esc(r.baseline)}</span><span class="tg-arrow" aria-hidden="true">→</span><b>${esc(r.target)}</b></span></div>${chip}</div>`;
+  }).join('')}</div>`;
+}
 function itemLine(P, it){
   const ph = curPhase(P);
-  if (it.type === 'session') { const s = P.sessions?.[it.ref]; return {kind: 'Strength', text: s ? s.title : it.ref, sub: [s?.duration, it.time].filter(Boolean).join(', '), ref: it.ref}; }
-  if (it.type === 'run') return {kind: it.kind === 'quality' ? 'Run, hard' : 'Run, easy', text: ph ? (it.kind === 'quality' ? ph.quality : ph.easy) : 'Run', sub: (it.kind === 'quality' ? '1 km easy warm-up and cool-down. ' : '') + (ph ? 'Phase ' + ph.name : '')};
+  if (it.type === 'session') { const s = P.sessions?.[it.ref]; return {kind: 'Strength', text: s ? dispTitle(s.title) : it.ref, sub: [s?.duration, it.time].filter(Boolean).join(', '), ref: it.ref}; }
+  if (it.type === 'run') return {kind: it.kind === 'quality' ? 'Faster run' : 'Easy run', text: ph ? (it.kind === 'quality' ? ph.quality : ph.easy) : 'Run', sub: (it.kind === 'quality' ? '1 km easy warm-up and cool-down. ' : '') + (ph ? 'Level ' + runLevel(ph) : '')};
   if (it.type === 'sport') return {kind: 'Sport', text: it.text, sub: it.time || ''};
   return {kind: 'Rest', text: it.text || 'Rest', sub: ''};
 }
@@ -1136,16 +1186,17 @@ function exRow(P, item, sKey, id, used){
     ${cues.length || alts.length ? `<details class="how"><summary>How to do it${alts.length ? ` <span class="muted">and ${alts.length} ${alts.length === 1 ? 'alternative' : 'alternatives'}</span>` : ''}</summary><div class="how-body">${cues.length ? `<section><h4>Steps and cues</h4><ul>${cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul></section>` : ''}${alts.length ? `<section><h4>Alternatives</h4><div class="alts">${altHtml}</div></section>` : ''}</div></details>` : ''}
   </div>`;
 }
-const tickLi = (k, label, sub, tk, ic) => `<li>${ic ? `<span class="tk-ic t-${ic}">${icon(ic)}</span>` : ''}<input type="checkbox" id="tk-${esc(k)}" data-tick="${esc(k)}"${tk[k] ? ' checked' : ''}><label for="tk-${esc(k)}">${esc(label)}${sub ? `<span>${esc(sub)}</span>` : ''}</label></li>`;
+const minIcon = h => { const t = String(h).toLowerCase(); return /push-?up/.test(t) ? ['pushup', 'push'] : /chin|pull-?up/.test(t) ? ['chinup', 'pull'] : /hang/.test(t) ? ['hang', 'pull'] : /step|walk/.test(t) ? ['steps', 'run'] : /protein/.test(t) ? ['egg', 'sport'] : /creatine/.test(t) ? ['jar', 'joint'] : ['tick', 'rest']; };
+const tickLi = (k, label, sub, tk, ic, big) => `<li${big ? ` class="mn t-${big[1]}"` : ''}>${big ? `<span class="mn-bg">${icon(big[0])}</span>` : ''}${ic ? `<span class="tk-ic t-${ic}">${icon(ic)}</span>` : ''}<input type="checkbox" id="tk-${esc(k)}" data-tick="${esc(k)}"${tk[k] ? ' checked' : ''}><label for="tk-${esc(k)}">${esc(label)}${sub ? `<span>${esc(sub)}</span>` : ''}</label></li>`;
 /* "Done today": every strength session in the plan, a run and the sports, so a workout can be logged on any day. */
 function doneItems(P, todayItems){
   const out = [], plannedSess = new Set(todayItems.filter(i => i.type === 'session').map(i => i.ref));
-  for (const [ref, s] of Object.entries(P.sessions || {})) out.push({key: 'w-' + ref.toLowerCase().replace(/[^a-z0-9]+/g, '-'), label: (s.title || ref) + ' workout', planned: plannedSess.has(ref), ic: itemType(P, {type: 'session', ref})});
+  for (const [ref, s] of Object.entries(P.sessions || {})) out.push({key: 'w-' + ref.toLowerCase().replace(/[^a-z0-9]+/g, '-'), label: dispTitle(s.title || ref) + ' workout', planned: plannedSess.has(ref), ic: itemType(P, {type: 'session', ref})});
   out.push({key: 'a-run', label: 'Run', planned: todayItems.some(i => i.type === 'run'), ic: 'run'});
   const sports = new Map([['ice skating', 'Ice skating'], ['bouldering', 'Bouldering']]);
   const sched = Array.isArray(P.schedule) ? P.schedule : [];
   for (const d of sched) for (const i of d.items || []) if (i.type === 'sport' && i.text) { const n = String(i.text).replace(/\s+[\d.,]+\s*(h|hr|hours?|min)\b.*$/i, '').trim(); if (n && !sports.has(n.toLowerCase())) sports.set(n.toLowerCase(), n); }
-  for (const [k, n] of sports) out.push({key: 'a-' + k.replace(/[^a-z0-9]+/g, '-'), label: n, planned: todayItems.some(i => i.type === 'sport' && String(i.text || '').toLowerCase().startsWith(k)), ic: 'sport'});
+  for (const [k, n] of sports) out.push({key: 'a-' + k.replace(/[^a-z0-9]+/g, '-'), label: n, planned: todayItems.some(i => i.type === 'sport' && String(i.text || '').toLowerCase().startsWith(k)), ic: sportType(n)});
   return out;
 }
 /* ---------- plan editing (writes workouts.json in OneDrive) ---------- */
@@ -1463,26 +1514,26 @@ function renderPlan(){
       <h3>Running</h3>
       <div class="card run-card">
         <div class="rc-goal"><span class="rc-k">Goal</span><b>4 Mijl in ${esc(fm.target || '–')}</b>${fm.race_date ? `<span class="rc-big">${daysUntil(fm.race_date)}<small> days to go</small></span>` : ''}<span class="small muted">${fm.race_date ? 'Race on ' + esc(fmtDay(dayMs(fm.race_date), {day:'numeric', month:'short', year:'numeric'})) + '. ' : ''}Best so far ${esc(fm.pb || '–')}.</span></div>
-        ${ph ? `<div><span class="rc-k">Now: ${esc(ph.name)} phase, until ${esc(fmtDay(dayMs(ph.end)))}</span><div class="rc-types"><div class="rc-t hard"><span class="pill">Hard run</span><span>${esc(ph.quality || '–')}</span></div><div class="rc-t easy"><span class="pill">Easy run</span><span>${esc(ph.easy || '–')}</span></div></div></div>` : ''}
+        ${runLevels(P, ph)}
         ${nextTest ? `<div><span class="rc-k">Next test run, in ${daysUntil(nextTest.date)} days</span><b>${esc(nextTest.target)} <span class="small muted" style="font-weight:400">(${esc(nextTest.kmh)} km/h)</span></b><span class="small muted">${esc(nextTest.when || '')}</span></div>` : ''}
       </div>
     </div>
     <div class="a-done">
       <h3>Done ${esc(tdName)} <span class="stamp tk-stamp">${tickStamp()}</span></h3>
-      <div class="tick-days" role="group" aria-label="Day to log">${strip}<label class="tk-older" title="Log another day">${icon('cal')}<span>Other day</span><input type="date" id="tk-date" max="${localISO()}" value="${tdISO}" aria-label="Other day"></label></div>
+      <div class="tick-days" role="group" aria-label="Day to log">${strip}<label class="tk-older" title="Log another day">${icon('cal')}<input type="date" id="tk-date" max="${localISO()}" value="${tdISO}" aria-label="Other day"></label></div>
       ${(() => { const all = doneItems(P, dayItems(tdKey)), li = d => tickLi(d.key, d.label, d.planned ? 'planned ' + (tdToday ? 'today' : 'that day') : '', tk, d.ic), st = all.filter(d => d.key.startsWith('w-')), ot = all.filter(d => !d.key.startsWith('w-')); return `<div class="tk-grp">Strength</div><ul class="ticks">${st.map(li).join('')}</ul><div class="tk-grp">Run and sport</div><ul class="ticks">${ot.map(li).join('')}</ul>`; })()}
     </div>
     <div class="a-mins">
       <h3>Daily minimums${tdToday ? '' : ' <span class="h-sub">' + esc(tdName) + '</span>'} <span class="stamp tk-stamp">${tickStamp()}</span></h3>
-      <ul class="ticks">${mins.map(m => tickLi(slug(m.habit), m.habit, m.target || '', tk)).join('') || '<li class="muted">None that day.</li>'}</ul>
+      <ul class="ticks">${mins.map(m => tickLi(slug(m.habit), m.habit, m.target || '', tk, null, minIcon(m.habit))).join('') || '<li class="muted">None that day.</li>'}</ul>
     </div>
   </div>
   <div class="sec-h band-gap"><h2>Week plan</h2></div>
   <div class="days" role="group" aria-label="Day">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => `<button type="button" data-day="${d}" aria-pressed="${d === planDay}" class="${d === today ? 'today' : ''}"><span class="dh"><b>${esc(d)}</b>${d === today ? '<span class="dtoday">Today</span>' : ''}</span>${dayItems(d).map(i => `<span class="dl t-${itemType(P, i)}">${icon(itemType(P, i))}<span>${esc(shortLabel(P, i))}</span></span>`).join('') || '<span class="dl t-rest muted">Free</span>'}</button>`).join('')}</div>
   <h3 style="margin-bottom:8px">${esc(DNAMES[planDay])}</h3>
   <ul class="plan-items">${selItems.map(it => planLi(P, it)).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
-  ${sessions.map(i => { const s = P.sessions[i.ref]; return `<div class="sess"><div class="sec-h" style="margin-bottom:8px"><h3><span class="sess-ic t-${itemType(P, i)}">${icon(itemType(P, i))}</span>${esc(s.title)}</h3><span class="small muted">${esc(s.duration || '')}</span></div>${s.warmup ? `<div class="sess-note"><b>Warm-up</b><p>${esc(s.warmup)}</p></div>` : ''}<div class="ex-list" data-s="${esc(i.ref)}">${(s.items || []).map((it, j, arr) => exRow(P, it, i.ref, itemIds(arr)[j], used)).join('')}</div>${s.after ? `<div class="sess-note"><b>Afterwards</b><p>${esc(s.after)}</p></div>` : ''}</div>`; }).join('')}
-  ${P.targets_12_weeks?.rows?.length ? `<div class="sec-h band-gap"><h2>Targets by ${esc(P.targets_12_weeks.by || '')}</h2></div><div class="scroll"><table class="stack"><thead><tr><th>Measure</th><th>Baseline</th><th>Target</th></tr></thead><tbody>${P.targets_12_weeks.rows.map(r => `<tr><td>${esc(r.measure)}</td><td>${esc(r.baseline)}</td><td>${esc(r.target)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  ${sessions.map(i => { const s = P.sessions[i.ref]; return `<div class="sess"><div class="sec-h" style="margin-bottom:8px"><h3><span class="sess-ic t-${itemType(P, i)}">${icon(itemType(P, i))}</span>${esc(dispTitle(s.title))}</h3><span class="small muted">${esc(s.duration || '')}</span></div>${s.warmup ? `<div class="sess-note"><b>Warm-up</b><p>${esc(s.warmup)}</p></div>` : ''}<div class="ex-list" data-s="${esc(i.ref)}">${(s.items || []).map((it, j, arr) => exRow(P, it, i.ref, itemIds(arr)[j], used)).join('')}</div>${s.after ? `<div class="sess-note"><b>Afterwards</b><p>${esc(s.after)}</p></div>` : ''}</div>`; }).join('')}
+  ${targetsHtml(P)}
   <p class="small muted" style="margin-top:28px">${planEditable() ? 'Sets, reps and weights can be edited in place, exercises dragged by the handle, and an alternative made the main exercise. Changes stay on this device until you save; saving writes workouts.json in OneDrive and raises its version. Bigger plan changes still go through your coaching chat.' : 'Read-only here: editing needs the Microsoft 365 connector.'}</p>
   <div id="plan-bar-host">${planBar()}</div>`;
   watchFigures(el);
