@@ -166,3 +166,6 @@ Keys are slugs of the plan's daily-minimum items.
 
 When set (and the page's connector declaration allows Claude Code Remote
 `fire_trigger`), the Health tab shows "Sync Garmin now", which fires that trigger.
+
+## Local tasks (tasks/<id> with local: true)
+Tasks that run on Niels's PC cannot write run records. The task doc has `local: true`, `localFolder` (OneDrive path below the drive root, for example `Claude Reports/Skills`), optional `staleDays` (default 5) and `scheduleText`. The page lists the folder, takes the newest `YYYY-MM-DD.md`, and shows it as the single report (first `# ` line as title, first `## ` heading as summary). No Run now, Pause or schedule controls. If the newest report is older than `staleDays`, or none is found, the card shows a soft warning (OneDrive may still be syncing); it never raises a bell alert.

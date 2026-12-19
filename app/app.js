@@ -110,6 +110,7 @@ function runsFor(id){
   for (const r of S.runs) if (r.taskId === id) map.set(r.id, r);
   return [...map.values()].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
 }
+const runWhen = r => !r ? '' : r.dateOnly ? fmtDay(Date.parse(r.startedAt), {weekday: 'short', day: 'numeric', month: 'short'}) : fmtWhen(Date.parse(r.finishedAt || r.startedAt));
 function taskState(t, now = Date.now()){
   const runs = runsFor(t.id), last = runs[0];
   const tz = t.tz || TZ, paused = isPaused(t), active = !paused && t.cron;
@@ -127,6 +128,15 @@ function taskState(t, now = Date.now()){
   else if (!last) { s = 'wait'; label = t.note || 'No reports yet'; }
   const seenAt = Date.parse(seen[t.id] || store.get('ld.firstLoad', new Date().toISOString()));
   const isNew = !!last && lastEnd > seenAt;
+  if (t.local) {
+    const L = S.local[t.id], age = L?.date ? (now - Date.parse(L.date + 'T12:00:00')) / DAY : null;
+    if (!L) { s = 'wait'; label = L === undefined && S.mcp ? 'Reading OneDrive' : 'Needs the OneDrive connector'; }
+    else if (L.error) { s = 'wait'; label = 'OneDrive not readable'; }
+    else if (!L.date) { s = 'wait'; label = 'No report yet'; }
+    else if (age > (t.staleDays ?? 5)) { s = 'warn'; label = `Report ${Math.floor(age)} days old`; }
+    else { s = 'ok'; label = ''; }
+    return {s, label, last, prev: null, next: null, isNew, runs};
+  }
   return {s, label, last, prev, next, isNew, runs};
 }
 
@@ -319,14 +329,14 @@ function renderTasks(){
   const now = Date.now();
   el.innerHTML = [...S.tasks].sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).map(t => {
     const st = taskState(t, now), last = st.last;
-    const lastTxt = last ? 'Last ' + fmtWhen(Date.parse(last.finishedAt || last.startedAt)) : '';
+    const lastTxt = last ? (t.local ? 'Report ' : 'Last ') + runWhen(last) : '';
     const nextTxt = st.next ? 'Next ' + fmtWhen(st.next) : '';
-    const sum = st.s === 'missed' ? `No report for the run due ${fmtWhen(st.prev)}.` : last ? (last.summary || last.title || '') : (t.note || 'No reports yet');
+    const sum = t.local && st.s !== 'ok' ? localHint(t, st) : st.s === 'missed' ? `No report for the run due ${fmtWhen(st.prev)}.` : last ? (last.summary || last.title || '') : (t.note || 'No reports yet');
     const badge = (st.isNew ? '<span class="badge new">New</span>' : '') + (st.s !== 'ok' ? `<span class="badge st">${esc(st.label)}</span>` : '');
     const ct = costText(t);
     return `<li><a class="task s-${st.s}" href="#task-${esc(t.id)}"><span class="dot" aria-hidden="true"></span><span><span class="name">${esc(t.name)}</span>${badge}</span><span class="when">${esc(lastTxt)}${lastTxt && nextTxt ? '<br>' : ''}${esc(nextTxt)}</span><span class="sum">${esc(sum)}${ct ? `<span class="cost">${esc(ct)}</span>` : ''}</span></a></li>`;
   }).join('');
-  const live = S.tasks.filter(t => t.activeSince).length;
+  const live = S.tasks.filter(t => t.activeSince || t.local).length;
   const wk = S.tasks.reduce((s, t) => s + (costOf(t)?.week || 0), 0);
   $('#tasks-note').textContent = [live < S.tasks.length ? `${live} of ${S.tasks.length} reporting here` : '', wk ? `about ${usd(wk)} a week in total` : ''].filter(Boolean).join(', ');
 }
@@ -350,6 +360,31 @@ function costText(t){
   return `≈ ${usd(c.avgUsd)} a run${c.avgTokens ? ` (${fmtTok(c.avgTokens)} tokens)` : ''}${c.week ? `, ${usd(c.week)} a week` : ''}`;
 }
 
+
+/* ---------- local tasks: no run records, the newest dated report is read from OneDrive ---------- */
+S.local = {};
+const localHint = (t, st) => { const L = S.local[t.id]; return !L ? st.label : L.error ? 'Could not read OneDrive. It may still be syncing, try again later.' : !L.date ? 'No report found yet, OneDrive may still be syncing.' : `Newest report is from ${L.date}. OneDrive may still be syncing.`; };
+const stripEmoji = x => x.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, '').replace(/\s+/g, ' ').trim();
+let localBusy = false;
+async function loadLocalTasks(){
+  if (!S.mcp || localBusy) return; localBusy = true;
+  for (const t of S.tasks.filter(x => x.local && typeof x.localFolder === 'string' && /^[\w .-]+(\/[\w .-]+)*$/.test(x.localFolder) && !x.localFolder.includes('..'))) {
+    try {
+      const base = 'file:///17DCB4DD624545F0/' + t.localFolder;
+      const r = await S.mcp.callTool(MS, 'read_resource', {uri: base}, {cache: false});
+      const list = (r.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
+      const dates = [...list.matchAll(/(\d{4}-\d{2}-\d{2})\.md \(file/g)].map(m => m[1]).sort();
+      const date = dates[dates.length - 1];
+      if (!date) { S.local[t.id] = {date: null}; S.taskRuns[t.id] = []; continue; }
+      const body = await readUri(base + '/' + date + '.md');
+      const title = (/^# (.+)$/m.exec(body) || [])[1] || t.name;
+      const head = stripEmoji((/^## (.+)$/m.exec(body) || [])[1] || '');
+      S.local[t.id] = {date};
+      S.taskRuns[t.id] = [{id: date, taskId: t.id, startedAt: date + 'T12:00:00', finishedAt: date + 'T12:00:00', dateOnly: true, status: 'ok', title: stripEmoji(title), summary: head, body, file: t.localFolder + '/' + date + '.md'}];
+    } catch (e) { S.local[t.id] = {error: true}; }
+  }
+  localBusy = false; renderTasks(); renderStrip(); if (S.view === 'task') renderTaskDetail();
+}
 
 /* ---------- task controls: run now, pause/resume, change schedule (the viewer's own Claude Code Remote connection) ---------- */
 let ctlMsg = {}, ctlArmed = null;
@@ -414,6 +449,7 @@ async function loadTriggers(){
 }
 function renderTaskCtl(t){
   const el = $('#td-ctl'); if (!el) return;
+  if (t.local) { el.hidden = false; el.innerHTML = `<span class="small muted">This task runs on your PC only. The dashboard reads its newest report from OneDrive and cannot run, pause or reschedule it.</span>`; return; }
   const can = !!S.mcp && !!S.db && !!t.triggerId, paused = isPaused(t), m = ctlMsg[t.id];
   el.hidden = false;
   el.innerHTML = `<button type="button" class="btn" data-ctl="run"${can ? '' : ' disabled'}>${ctlArmed === t.id ? 'Confirm: run now' : 'Run now'}</button><button type="button" class="btn" data-ctl="pause"${can ? '' : ' disabled'}>${paused ? 'Resume' : 'Pause'}</button><button type="button" class="btn" data-ctl="schedule"${can ? '' : ' disabled'}>Change schedule</button>${paused ? '<span class="badge st">Paused</span>' : ''}<span class="small ctl-msg ${m?.cls || 'muted'}" role="status">${esc(m?.text || (can ? '' : S.mcp ? 'This task has no scheduled-task id on the dashboard.' : 'Needs the Claude Code connector.'))}</span>`;
@@ -583,14 +619,14 @@ function renderTaskDetail(){
   if (!runs.find(r => r.id === S.runId)) S.runId = runs[0]?.id || null;
   $('#td-runs').innerHTML = runs.length ? runs.map(r => {
     const cls = r.status === 'error' ? 's-error' : r.status === 'warning' ? 's-warn' : r.status === 'nothing_new' ? 's-wait' : 's-ok';
-    return `<li><button type="button" data-run="${esc(r.id)}" aria-current="${r.id === S.runId}"><span class="dot ${cls}"></span><span class="t">${esc(fmtWhen(Date.parse(r.startedAt)))}</span><span class="s">${esc(r.summary || r.title || STATUS_LABEL[r.status] || '')}</span></button></li>`;
+    return `<li><button type="button" data-run="${esc(r.id)}" aria-current="${r.id === S.runId}"><span class="dot ${cls}"></span><span class="t">${esc(runWhen(r))}</span><span class="s">${esc(r.summary || r.title || STATUS_LABEL[r.status] || '')}</span></button></li>`;
   }).join('') : `<li class="empty">${esc(t.note || 'No runs reported yet.')}</li>`;
   const run = runs.find(r => r.id === S.runId);
   $('#tr-title').textContent = run ? (run.title || t.name) : '';
   if (run) {
     const s = Date.parse(run.startedAt), f = Date.parse(run.finishedAt);
-    const meta = [`<span>${esc(STATUS_LABEL[run.status] || run.status || '')}</span>`, `<span>${esc(fmtWhen(s))}</span>`];
-    if (f && s) meta.push(`<span>took ${Math.max(1, Math.round((f - s) / 6e4))} min</span>`);
+    const meta = [`<span>${esc(STATUS_LABEL[run.status] || run.status || '')}</span>`, `<span>${esc(run.dateOnly ? runWhen(run) : fmtWhen(s))}</span>`];
+    if (f && s && !run.dateOnly) meta.push(`<span>took ${Math.max(1, Math.round((f - s) / 6e4))} min</span>`);
     if (run.file) meta.push(`<span>OneDrive: ${esc(run.file)}</span>`);
     for (const l of (Array.isArray(run.links) ? run.links : [])) if (isHttps(l?.url)) meta.push(`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label || 'Link')}</a>`);
     $('#tr-meta').innerHTML = meta.join('');
@@ -1448,10 +1484,11 @@ function mcpErrText(e){
   if (c === 'server_unavailable') return 'OneDrive did not answer, try Refresh later';
   return 'Could not read OneDrive (' + (c || 'error') + ')';
 }
-async function readOd(rel){
+async function readOd(rel){ return readUri(OD_ROOT + rel); }
+async function readUri(uri){
   let page = 1, out = '';
   for (let guard = 0; guard < 10; guard++) {
-    const input = {uri: OD_ROOT + rel}; if (page > 1) input.startPage = page;
+    const input = {uri}; if (page > 1) input.startPage = page;
     const r = await S.mcp.callTool(MS, 'read_resource', input, {cache: false});
     let t = (r.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
     const m = t.match(/\n?\[(?:page|truncated)[^\]]*startPage=(\d+)[^\]]*\]\s*$/);
@@ -2000,7 +2037,7 @@ async function start(){
   }
   S.db = db;
   // A task doc with hidden: true is left off the dashboard entirely (list, strip, bell, sounds); its runs stay in the db.
-  sub(db.collection('tasks'), 'tasks', s => { const all = docs(s); S.hiddenTasks = new Set(all.filter(t => t.hidden).map(t => t.id)); S.tasks = all.filter(t => !t.hidden); });
+  sub(db.collection('tasks'), 'tasks', s => { const all = docs(s); S.hiddenTasks = new Set(all.filter(t => t.hidden).map(t => t.id)); S.tasks = all.filter(t => !t.hidden); if (S.mcp && S.tasks.some(t => t.local && !S.local[t.id])) loadLocalTasks(); });
   sub(db.collection('runs').orderBy('startedAt', 'desc').limit(500), 'runs', s => {
     for (const ch of (s.docChanges ? s.docChanges() : [])) {
       if (ch.type === 'removed') continue;
@@ -2044,8 +2081,8 @@ async function start(){
   });
   sub(db.doc('config/garmin'), 'cfgGarmin', s => { const d = s.exists ? s.data() : {}; S.garminTrigger = typeof d.triggerId === 'string' && /^trig_[A-Za-z0-9]+$/.test(d.triggerId) ? d.triggerId : null; });
   try { S.mcp = await window.claude.use('mcp'); } catch { S.mcp = null; }
-  loadOneDrive(false); loadFinance(false); loadTriggers();
-  setInterval(() => { if (!document.hidden) { loadOneDrive(false); loadFinance(false); loadTriggers(); } }, 30 * 60000);
+  loadOneDrive(false); loadFinance(false); loadTriggers(); loadLocalTasks();
+  setInterval(() => { if (!document.hidden) { loadOneDrive(false); loadFinance(false); loadTriggers(); loadLocalTasks(); } }, 30 * 60000);
 }
 setInterval(() => { renderStrip(); renderTasks(); if (S.view === 'task') renderTaskDetail(); }, 60000);
 buildMeasInputs();
