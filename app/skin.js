@@ -55,6 +55,9 @@
       vt.innerHTML = `<button class="btn" type="button" aria-pressed="false">${ICON}<span>Edit plan</span></button>`;
       const b = vt.firstChild;
       b.addEventListener('click', () => { const on = document.body.classList.toggle('editing'); b.setAttribute('aria-pressed', String(on)); b.lastChild.textContent = on ? 'Done editing' : 'Edit plan'; });
+    } else if (MENUS[id].length === 1) {
+      vt.innerHTML = `<button class="btn" type="button">${ICON}<span>${MENUS[id][0][0]}</span></button>`;
+      vt.firstChild.addEventListener('click', () => document.querySelector(MENUS[id][0][1])?.click());
     } else {
       vt.innerHTML = `<button class="btn" type="button" aria-haspopup="menu" aria-expanded="false">${ICON}<span>Edit</span></button><div class="menu" role="menu" hidden>${MENUS[id].map((m, i) => `<button type="button" role="menuitem" data-i="${i}">${m[0]}</button>`).join('')}</div>`;
       const b = vt.firstChild, menu = vt.lastChild;
