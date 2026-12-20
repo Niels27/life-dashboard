@@ -42,6 +42,31 @@ function say(t){
 }
 if (synth) { synth.getVoices(); synth.onvoiceschanged = () => {}; }
 
+/* ---------- sound check ---------- */
+function dlog(t){ J.diag = (J.diag || '') + t + '\n'; const p = $('#ja-diag'); if (p) p.textContent = J.diag; }
+function wavUri(){
+  const sr = 8000, n = sr * .5, b = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, sr, true); b.setUint32(28, sr * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) b.setInt16(44 + i * 2, Math.sin(2 * Math.PI * 440 * i / sr) * 12000, true);
+  let bin = ''; new Uint8Array(b.buffer).forEach(x => bin += String.fromCharCode(x)); return 'data:audio/wav;base64,' + btoa(bin);
+}
+async function soundCheck(){
+  J.diag = ''; dlog('Check started ' + new Date().toLocaleTimeString() + '. Turn your volume up.');
+  dlog('Page hidden: ' + document.hidden + ', in iframe: ' + (window.top !== window));
+  try { const AC = window.AudioContext || window.webkitAudioContext, ac = new AC(); await ac.resume(); const o = ac.createOscillator(), g = ac.createGain(); g.gain.value = .25; o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + .4); dlog('1. WebAudio beep: context ' + ac.state + ' at ' + ac.sampleRate + ' Hz. Did you hear a beep?'); } catch (e) { dlog('1. WebAudio failed: ' + e); }
+  await new Promise(r => setTimeout(r, 900));
+  try { const a = new Audio(wavUri()); a.volume = 1; await a.play(); dlog('2. Audio element (wav) started: muted=' + a.muted + ', volume=' + a.volume + '. Did you hear a second beep?'); } catch (e) { dlog('2. Audio element failed: ' + e.name + ' ' + e.message); }
+  await new Promise(r => setTimeout(r, 900));
+  if (!synth) { dlog('3. speechSynthesis: not available in this browser.'); return; }
+  const all = synth.getVoices(), ja = jaVoices(), v = pickVoice();
+  dlog(`3. Speech: ${all.length} voices, ${ja.length} Japanese${ja.length ? ' (' + ja.map(x => x.name).join(', ') + ')' : ''}. Chosen: ${v ? v.name + ' (' + v.lang + (v.localService ? ', local' : ', online') + ')' : 'none'}.`);
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance('こんにちは'); u.lang = 'ja-JP'; u.volume = 1; u.rate = .85; if (v) u.voice = v; curUtter = u;
+  u.onstart = () => dlog('   speech: started'); u.onend = () => dlog('   speech: ended (heard it? if not, the system output is silent for speech)'); u.onerror = e => dlog('   speech error: ' + e.error);
+  setTimeout(() => synth.speak(u), 60);
+  setTimeout(() => dlog(`   after 2.5 s: speaking=${synth.speaking}, pending=${synth.pending}, paused=${synth.paused}`), 2500);
+}
+
 /* ---------- data ---------- */
 const lessons = () => (J.lessons && J.lessons.length ? J.lessons : SEED).slice().sort((a, b) => a.day - b.day);
 const pass = () => Math.min(100, Math.max(1, +J.prog.passPct || 70));
@@ -382,7 +407,7 @@ function render(soft){
   if (soft && J.lock && !J.quiz) return;
   if (!J.loaded) { host.innerHTML = '<p class="muted">Loading</p>'; return; }
   if (J.quiz) { host.innerHTML = quizHtml(); return; }
-  host.innerHTML = tabsHtml() + resumeHtml() + '<p class="muted small" id="ja-note">' + esc(J.voiceNote || '') + '</p>' + (J.msg ? `<p class="ja-bad">${esc(J.msg)}</p>` : '') + (J.mode === 'today' ? todayHtml() : J.mode === 'weekly' || J.mode === 'big' ? quizTabHtml(J.mode) : J.mode === 'chars' ? charsHtml() : statsHtml());
+  host.innerHTML = tabsHtml() + resumeHtml() + '<p class="muted small" id="ja-note">' + esc(J.voiceNote || '') + '</p><details class="ja-diag" ' + (J.diag ? 'open' : '') + '><summary>Sound check</summary><button class="btn" data-ja="diag" type="button">Test sound</button><pre id="ja-diag">' + esc(J.diag || '') + '</pre></details>' + (J.msg ? `<p class="ja-bad">${esc(J.msg)}</p>` : '') + (J.mode === 'today' ? todayHtml() : J.mode === 'weekly' || J.mode === 'big' ? quizTabHtml(J.mode) : J.mode === 'chars' ? charsHtml() : statsHtml());
   const dh = $('#ja-draw'); if (dh) {
     const c = J.mode === 'chars' ? J.charSel : lessonByDay(currentLesson().n)?.kana, k = KANA.find(x => x.c === c);
     if (k) drawer(dh, k, (score) => {
@@ -398,6 +423,7 @@ function onClick(e){
   const a = b.dataset.ja;
   if (J.quiz) { quizClick(b); return; }
   if (a === 'say') say(b.dataset.t);
+  else if (a === 'diag') soundCheck();
   else if (a === 'resume') { J.quiz = J.saved; J.saved = null; J.lock = true; J.rerender(); }
   else if (a === 'go') { J.mode = b.dataset.m; J.msg = ''; J.lock = false; render(); }
   else if (a === 'char') { J.charSel = b.dataset.c; J.lock = false; render(); say(b.dataset.c); }
