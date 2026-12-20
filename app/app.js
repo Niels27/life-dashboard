@@ -108,6 +108,8 @@ function runsFor(id){
   const map = new Map();
   for (const r of (S.taskRuns[id] || [])) map.set(r.id, r);
   for (const r of S.runs) if (r.taskId === id) map.set(r.id, r);
+  const gs = id === 'garmin-sync' ? S.garminStatus : null;
+  if (gs && Date.parse(gs.finishedAt)) map.set('file-' + gs.finishedAt, {id: 'file-' + gs.finishedAt, taskId: id, status: gs.status === 'ok' ? 'ok' : 'error', startedAt: gs.finishedAt, finishedAt: gs.finishedAt, title: 'Garmin sync', summary: gs.status === 'ok' ? 'Synced by GitHub Actions, no tokens used' : 'The GitHub Actions sync failed', links: gs.runUrl ? [{label: 'GitHub run', url: gs.runUrl}] : []});
   return [...map.values()].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
 }
 const runWhen = r => !r ? '' : r.dateOnly ? fmtDay(Date.parse(r.startedAt), {weekday: 'short', day: 'numeric', month: 'short'}) : fmtWhen(Date.parse(r.finishedAt || r.startedAt));
@@ -391,6 +393,7 @@ function costOf(t){
   return {...c, week: c.avgUsd * runsPerWeek(t)};
 }
 function costText(t){
+  if (t.id === 'garmin-sync' && S.garminStatus?.runner === 'github-actions') return 'Runs on GitHub, no tokens';
   const c = costOf(t); if (!c) return '';
   return `≈ ${usd(c.avgUsd)} a run${c.week ? `, ${usd(c.week)} a week` : ''}`;
 }
@@ -658,7 +661,7 @@ function renderTaskDetail(){
   const st = taskState(t);
   $('#td-title').textContent = t.name;
   renderTodo(t);
-  $('#td-sched').innerHTML = esc([t.scheduleText, st.next ? 'next ' + fmtWhen(st.next) : '', costText(t) ? costText(t) + (S.costs?.updatedAt ? ' (from ' + (costOf(t).runs || '?') + ' runs, updated ' + fmtWhen(Date.parse(S.costs.updatedAt)) + ')' : '') : ''].filter(Boolean).join(', ')) + (t.page && isHttps(t.page.url) ? ` · <a href="${esc(t.page.url)}" target="_blank" rel="noopener noreferrer">${esc(t.page.label || 'Open page')}</a>` : '');
+  $('#td-sched').innerHTML = esc([t.scheduleText, st.next ? 'next ' + fmtWhen(st.next) : '', costText(t) ? costText(t) + (S.costs?.updatedAt ? ' (from ' + (costOf(t).runs || '?') + ' runs, updated ' + fmtWhen(Date.parse(S.costs.updatedAt)) + ')' : '') : ''].filter(Boolean).join(', ')) + (t.page && isHttps(t.page.url) && !(String(st.runs[0]?.body || '').length > 1500) ? ` · <a href="${esc(t.page.url)}" target="_blank" rel="noopener noreferrer">${esc(t.page.label || 'Open page')}</a>` : '');
   const runs = st.runs;
   if (!runs.find(r => r.id === S.runId)) S.runId = runs[0]?.id || null;
   $('#td-runs').innerHTML = runs.length ? runs.map(r => {
@@ -672,7 +675,8 @@ function renderTaskDetail(){
     const meta = [`<span>${esc(STATUS_LABEL[run.status] || run.status || '')}</span>`, `<span>${esc(run.dateOnly ? runWhen(run) : fmtWhen(s))}</span>`];
     if (f && s && !run.dateOnly) meta.push(`<span>took ${Math.max(1, Math.round((f - s) / 6e4))} min</span>`);
     if (run.file) meta.push(`<span>OneDrive: ${esc(run.file)}</span>`);
-    for (const l of (Array.isArray(run.links) ? run.links : [])) if (isHttps(l?.url)) meta.push(`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label || 'Link')}</a>`);
+    const fullBody = String(run.body || '').length > 1500;
+    for (const l of (Array.isArray(run.links) ? run.links : [])) if (isHttps(l?.url) && !(fullBody && /claude\.ai\/artifact\//.test(l.url))) meta.push(`<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label || 'Link')}</a>`);
     $('#tr-meta').innerHTML = meta.join('');
     renderReport(run);
     const end = run.finishedAt || run.startedAt;
@@ -1945,6 +1949,7 @@ async function loadOneDrive(manual){
       S.src[key] = {...(S.src[key] || {}), err: e?.code === 'parse' ? 'the file could not be parsed' : mcpErrText(e)};
     }
   }
+  try { const g = JSON.parse(await readOd('logs/garmin_sync_status.json')); if (g && typeof g === 'object' && g.finishedAt) S.garminStatus = g; } catch {}
   odBusy = false;
   for (const b of document.querySelectorAll('#g-refresh,#p-refresh,#vt-refresh')) { b.disabled = false; b.textContent = 'Refresh'; }
   S.loaded.garmin = true; S.loaded.plan = true;
