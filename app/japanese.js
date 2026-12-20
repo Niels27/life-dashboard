@@ -42,6 +42,31 @@ function say(t){
 }
 if (synth) { synth.getVoices(); synth.onvoiceschanged = () => {}; }
 
+/* ---------- sound check ---------- */
+function dlog(t){ J.diag = (J.diag || '') + t + '\n'; const p = $('#ja-diag'); if (p) p.textContent = J.diag; }
+function wavUri(){
+  const sr = 8000, n = sr * .5, b = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, sr, true); b.setUint32(28, sr * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) b.setInt16(44 + i * 2, Math.sin(2 * Math.PI * 440 * i / sr) * 12000, true);
+  let bin = ''; new Uint8Array(b.buffer).forEach(x => bin += String.fromCharCode(x)); return 'data:audio/wav;base64,' + btoa(bin);
+}
+async function soundCheck(){
+  J.diag = ''; dlog('Check started ' + new Date().toLocaleTimeString() + '. Turn your volume up.');
+  dlog('Page hidden: ' + document.hidden + ', in iframe: ' + (window.top !== window));
+  try { const AC = window.AudioContext || window.webkitAudioContext, ac = new AC(); await ac.resume(); const o = ac.createOscillator(), g = ac.createGain(); g.gain.value = .25; o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + .4); dlog('1. WebAudio beep: context ' + ac.state + ' at ' + ac.sampleRate + ' Hz. Did you hear a beep?'); } catch (e) { dlog('1. WebAudio failed: ' + e); }
+  await new Promise(r => setTimeout(r, 900));
+  try { const a = new Audio(wavUri()); a.volume = 1; await a.play(); dlog('2. Audio element (wav) started: muted=' + a.muted + ', volume=' + a.volume + '. Did you hear a second beep?'); } catch (e) { dlog('2. Audio element failed: ' + e.name + ' ' + e.message); }
+  await new Promise(r => setTimeout(r, 900));
+  if (!synth) { dlog('3. speechSynthesis: not available in this browser.'); return; }
+  const all = synth.getVoices(), ja = jaVoices(), v = pickVoice();
+  dlog(`3. Speech: ${all.length} voices, ${ja.length} Japanese${ja.length ? ' (' + ja.map(x => x.name).join(', ') + ')' : ''}. Chosen: ${v ? v.name + ' (' + v.lang + (v.localService ? ', local' : ', online') + ')' : 'none'}.`);
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance('こんにちは'); u.lang = 'ja-JP'; u.volume = 1; u.rate = .85; if (v) u.voice = v; curUtter = u;
+  u.onstart = () => dlog('   speech: started'); u.onend = () => dlog('   speech: ended (heard it? if not, the system output is silent for speech)'); u.onerror = e => dlog('   speech error: ' + e.error);
+  setTimeout(() => synth.speak(u), 60);
+  setTimeout(() => dlog(`   after 2.5 s: speaking=${synth.speaking}, pending=${synth.pending}, paused=${synth.paused}`), 2500);
+}
+
 /* ---------- data ---------- */
 const lessons = () => (J.lessons && J.lessons.length ? J.lessons : SEED).slice().sort((a, b) => a.day - b.day);
 const pass = () => Math.min(100, Math.max(1, +J.prog.passPct || 70));
@@ -100,6 +125,14 @@ const meanDist = (a, b) => a.reduce((s, p, i) => s + Math.hypot(p.x - b[i].x, p.
 const SNAP = 15;
 const quality = d => Math.min(1, Math.max(.1, 1 - (d - 4) / 14));
 
+/* Canvas cannot read colour tokens such as light-dark(...): resolve a CSS variable to a plain rgb colour (cached for half a second so a theme switch is picked up). */
+let colCache = {}, colAt = 0;
+function varColor(el, n){
+  const now = performance.now(); if (now - colAt > 500) { colCache = {}; colAt = now; }
+  if (colCache[n]) return colCache[n];
+  const p = document.createElement('span'); p.style.cssText = 'position:absolute;visibility:hidden;color:var(' + n + ')'; el.parentNode.appendChild(p);
+  const c = getComputedStyle(p).color; p.remove(); return colCache[n] = c || '#888';
+}
 function drawer(host, k, onScore){
   J.free = false;
   const refs = refPts(k), SZ = 320;
@@ -107,7 +140,7 @@ function drawer(host, k, onScore){
   <div class="ja-row"><button class="btn" data-a="clear" type="button">Clear</button><button class="btn" data-a="free" type="button">Free draw</button><label class="ja-chk"><input type="checkbox" data-a="ghost" checked> Guide</label></div>
   <div class="ja-res" aria-live="polite"></div>`;
   const cv = host.querySelector('canvas'), ctx = cv.getContext('2d'), res = host.querySelector('.ja-res');
-  const sc = SZ / 109, css = n => getComputedStyle(cv).getPropertyValue(n);
+  const sc = SZ / 109, css = n => varColor(cv, n);
   const st = {strokes: [], cur: null, misses: 0, ghost: true, anim: null, flash: null, snap: null, done: false, t0: performance.now()};
   const pt = e => { const r = cv.getBoundingClientRect(); return {x: (e.clientX - r.left) / r.width * 109, y: (e.clientY - r.top) / r.height * 109}; };
   const line = (pts, w, col) => { if (pts.length < 2) return; ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p.x * sc, p.y * sc) : ctx.moveTo(p.x * sc, p.y * sc)); ctx.lineWidth = w; ctx.strokeStyle = col; ctx.lineCap = ctx.lineJoin = 'round'; ctx.stroke(); };
@@ -159,7 +192,7 @@ function drawer(host, k, onScore){
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a || st.snap) return;
     if (a === 'clear') { st.strokes = []; st.misses = 0; st.done = false; st.msg = ''; st.t0 = performance.now(); paint(); res.innerHTML = ''; J.lock = false; }
     else if (a === 'ghost') { st.ghost = e.target.checked; paint(); }
-    else if (a === 'free') { st.dead = true; freeDraw(host, () => drawer(host, k, onScore)); }
+    else if (a === 'free') { st.dead = true; freeDraw(host, () => drawer(host, k, onScore), k); }
   });
   /* idle loop: show the stroke order animation whenever nothing has been drawn yet */
   const per = 700, gap = 1400;
@@ -176,11 +209,25 @@ function drawer(host, k, onScore){
   paint();
 }
 
-function freeDraw(host, back){
+function freeDraw(host, back, k){
   const W = 560, H = 320; J.lock = true;
-  host.innerHTML = `<canvas width="${W}" height="${H}" aria-label="Free drawing area" style="width:${W}px;max-width:100%;aspect-ratio:${W}/${H};touch-action:none;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:crosshair"></canvas><div class="ja-row"><button class="btn" data-a="fclear" type="button">Clear</button><button class="btn primary" data-a="fback" type="button">Back to practice</button></div><p class="muted small">Free draw: write anything, nothing is scored.</p>`;
+  host.innerHTML = `<div class="ja-fwrap" style="position:relative;width:${W}px;max-width:100%"><canvas width="${W}" height="${H}" aria-label="Free drawing area" style="display:block;width:100%;aspect-ratio:${W}/${H};touch-action:none;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:crosshair"></canvas>${k ? `<canvas class="ja-hint" width="220" height="220" aria-label="Stroke order of ${esc(k.c)}" style="position:absolute;left:8px;top:8px;width:104px;height:104px;pointer-events:none;border-radius:10px;background:color-mix(in srgb,var(--bg) 80%,transparent)"></canvas>` : ''}</div><div class="ja-row"><button class="btn" data-a="fclear" type="button">Clear</button><button class="btn primary" data-a="fback" type="button">Back to practice</button></div><p class="muted small">Free draw: write anything, nothing is scored.</p>`;
   const cv = host.querySelector('canvas'), ctx = cv.getContext('2d'); let cur = null;
-  ctx.lineWidth = 6; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = getComputedStyle(cv).getPropertyValue('--ink') || '#000';
+  ctx.lineWidth = 6; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = varColor(cv, '--ink');
+  /* small looping stroke-order animation in the top-left corner, on its own canvas so clearing the drawing never touches it */
+  const hc = host.querySelector('canvas.ja-hint');
+  if (hc && k) {
+    const hx = hc.getContext('2d'), refs = refPts(k), HS = 220, hs = HS / 109, per = 700, gap = 1400, t0 = performance.now(), cs = n => varColor(hc, n);
+    const seg = (pts, w, col) => { if (pts.length < 2) return; hx.beginPath(); pts.forEach((p, i) => i ? hx.lineTo(p.x * hs, p.y * hs) : hx.moveTo(p.x * hs, p.y * hs)); hx.lineWidth = w; hx.strokeStyle = col; hx.lineCap = hx.lineJoin = 'round'; hx.stroke(); };
+    const hloop = now => {
+      if (!hc.isConnected) return;
+      hx.clearRect(0, 0, HS, HS); refs.forEach(r => seg(r, 12, cs('--line')));
+      const t = (now - t0) % (refs.length * per + gap);
+      for (let i = 0; i < refs.length; i++) { const f = Math.min(1, Math.max(0, (t - i * per) / per)); if (f > 0) seg(refs[i].slice(0, Math.max(2, Math.round(f * SAMPLES))), 9, cs('--ink')); }
+      requestAnimationFrame(hloop);
+    };
+    requestAnimationFrame(hloop);
+  }
   const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; };
   cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); cur = pt(e); ctx.beginPath(); ctx.moveTo(...cur); ctx.lineTo(cur[0] + .1, cur[1]); ctx.stroke(); });
   cv.addEventListener('pointermove', e => { if (!cur) return; const p = pt(e); ctx.beginPath(); ctx.moveTo(...cur); ctx.lineTo(...p); ctx.stroke(); cur = p; });
@@ -382,7 +429,7 @@ function render(soft){
   if (soft && J.lock && !J.quiz) return;
   if (!J.loaded) { host.innerHTML = '<p class="muted">Loading</p>'; return; }
   if (J.quiz) { host.innerHTML = quizHtml(); return; }
-  host.innerHTML = tabsHtml() + resumeHtml() + '<p class="muted small" id="ja-note">' + esc(J.voiceNote || '') + '</p>' + (J.msg ? `<p class="ja-bad">${esc(J.msg)}</p>` : '') + (J.mode === 'today' ? todayHtml() : J.mode === 'weekly' || J.mode === 'big' ? quizTabHtml(J.mode) : J.mode === 'chars' ? charsHtml() : statsHtml());
+  host.innerHTML = tabsHtml() + resumeHtml() + '<p class="muted small" id="ja-note">' + esc(J.voiceNote || '') + '</p><details class="ja-diag" ' + (J.diag ? 'open' : '') + '><summary>Sound check</summary><button class="btn" data-ja="diag" type="button">Test sound</button><pre id="ja-diag">' + esc(J.diag || '') + '</pre></details>' + (J.msg ? `<p class="ja-bad">${esc(J.msg)}</p>` : '') + (J.mode === 'today' ? todayHtml() : J.mode === 'weekly' || J.mode === 'big' ? quizTabHtml(J.mode) : J.mode === 'chars' ? charsHtml() : statsHtml());
   const dh = $('#ja-draw'); if (dh) {
     const c = J.mode === 'chars' ? J.charSel : lessonByDay(currentLesson().n)?.kana, k = KANA.find(x => x.c === c);
     if (k) drawer(dh, k, (score) => {
@@ -398,6 +445,7 @@ function onClick(e){
   const a = b.dataset.ja;
   if (J.quiz) { quizClick(b); return; }
   if (a === 'say') say(b.dataset.t);
+  else if (a === 'diag') soundCheck();
   else if (a === 'resume') { J.quiz = J.saved; J.saved = null; J.lock = true; J.rerender(); }
   else if (a === 'go') { J.mode = b.dataset.m; J.msg = ''; J.lock = false; render(); }
   else if (a === 'char') { J.charSel = b.dataset.c; J.lock = false; render(); say(b.dataset.c); }
@@ -434,7 +482,7 @@ css.textContent = `.ja-play.ja-playing{background:var(--blue);color:light-dark(#
 .ja-char,.ja-bigw{font-size:72px;line-height:1.1;font-family:"Noto Sans JP","Yu Gothic",sans-serif}.ja-bigw{font-size:44px;margin:8px 0}.ja-kana{display:flex;align-items:center;gap:16px;margin-bottom:8px}.ja-kana b{font-size:24px;margin-right:10px}
 .ja-jp{font-size:22px;font-family:"Noto Sans JP","Yu Gothic",sans-serif}.ja-words{list-style:none;padding:0;margin:0 0 14px}.ja-words li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 0;border-bottom:1px solid var(--line)}
 .ja-snd{min-height:36px;padding:2px 10px}.ja-ok{color:var(--ok)}.ja-bad{color:var(--red)}.ja-banner{background:var(--blue-wash);border-radius:12px;padding:12px 16px;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
-.ja-min{margin:8px 0;padding-left:20px}.ja-min li.ja-ok::marker{content:"\\2713  "}.ja-chk{display:flex;align-items:center;gap:6px}.ja-chk input{width:auto;min-height:0;margin:0}
+.ja-min{margin:8px 0;padding-left:20px}.ja-min li.ja-ok::marker{content:"\\2713  "}.ja-chk{display:flex;align-items:center;gap:10px;font-size:15px;min-height:44px;cursor:pointer}.ja-chk input{appearance:none;-webkit-appearance:none;flex:none;width:48px;height:28px;min-height:0;margin:0;padding:0;border-radius:14px;background:var(--line);border:0;position:relative;cursor:pointer;transition:background .2s}.ja-chk input::before{content:'';position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:var(--panel,#fff);box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}.ja-chk input:checked{background:var(--blue)}.ja-chk input:checked::before{transform:translateX(20px)}.ja-chk input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .ja-qh{display:flex;justify-content:space-between;color:var(--mute);font-size:14px}.ja-ch .btn{flex:1 1 40%;text-align:left}.ja-q{max-width:640px}.ja-big{font-size:48px;margin:6px 0}
 .ja-right{border-color:var(--ok)!important;background:light-dark(#e6f4ea,#14301d)!important}.ja-wrong{border-color:var(--red)!important;background:light-dark(#fdeaea,#3a1619)!important}.ja-sel{border-color:var(--blue)!important;background:var(--blue-wash)!important}
 .ja-match{display:grid;grid-template-columns:1fr 1fr;gap:16px}.ja-match>div{display:flex;flex-direction:column;gap:8px}.ja-k{font-size:26px}.ja-fb{margin:12px 0}
