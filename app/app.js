@@ -1134,7 +1134,104 @@ function shortLabel(P, it){
   if (it.type === 'sport') return String(it.text || 'Sport').replace(/\s+[\d.,]+\s*(h|hr|hours?|min)\b.*$/i, '');
   return 'Rest';
 }
-const planLi = (P, it) => { const l = itemLine(P, it), ty = itemType(P, it); return `<li class="pi t-${ty}"><span class="pi-ic">${icon(ty)}</span><div><b>${esc(l.text)}</b><div class="small muted">${esc([l.kind, l.sub].filter(Boolean).join(', '))}</div></div></li>`; };
+/* ---------- run analysis: the latest run is analysed, older runs expand for their own numbers ---------- */
+const rngNums = s => (String(s || '').match(/\d+(?:[.,]\d+)?/g) || []).map(x => parseFloat(x.replace(',', '.')));
+const median = a => { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; };
+const fmtDur = min => { if (min == null || !isFinite(min)) return '–'; const t = Math.round(min * 60), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`; };
+const secOf = t => { const m = /^(\d+):(\d{2})$/.exec(String(t || '')); return m ? +m[1] * 60 + +m[2] : null; };
+const MILES4 = 6.437;
+function runZones(P){
+  const z = n => (P?.run_paces || []).find(x => new RegExp(n, 'i').test(x.zone || ''));
+  const e = z('easy'), t = z('tempo'), r = z('race');
+  return {easyKmh: rngNums(e?.kmh), easyHr: rngNums(e?.hr)[0] || 150, tempoKmh: rngNums(t?.kmh), tempoHr: rngNums(t?.hr), raceKmh: rngNums(r?.kmh)[0] || 11};
+}
+const runSpeed = r => r.kmh || (r.km && r.min ? r.km / r.min * 60 : null);
+const runKey = r => r.date + ' ' + (r.time || '');
+function analyzeRun(r, P){
+  const Z = runZones(P), speed = runSpeed(r), hr = r.hr || null;
+  const kind = speed != null && speed >= 9.5 ? 'tempo' : 'easy';
+  const ei = speed && hr ? speed / hr * 100 : null;
+  const base = S.acts.filter(a => isRun(a) && runKey(a) < runKey(r) && dayMs(a.date) > dayMs(r.date) - 120 * DAY && a.km >= 2 && a.hr && runSpeed(a) && (runSpeed(a) >= 9.5 ? 'tempo' : 'easy') === kind);
+  const eiBase = median(base.map(a => runSpeed(a) / a.hr * 100)), eiDelta = ei && eiBase ? (ei / eiBase - 1) * 100 : null;
+  const prev = S.acts.filter(a => isRun(a) && runKey(a) < runKey(r) && a.km >= 2).pop() || null;
+  const out = {r, Z, speed, hr, kind, ei, eiBase, eiDelta, nBase: base.length, prev, pctRace: speed ? speed / Z.raceKmh * 100 : null};
+  let score = 3, hrState = null;
+  if (hr) {
+    if (kind === 'easy') { hrState = hr <= Z.easyHr ? 'good' : hr <= Z.easyHr + 8 ? 'warm' : 'high'; score += hrState === 'good' ? 1 : hrState === 'high' ? -1 : 0; }
+    else { const lo = Z.tempoHr[0] || 165, hi = Z.tempoHr[1] || 175; hrState = hr > hi + 5 ? 'high' : hr >= lo - 3 ? 'good' : 'low'; score += hrState === 'good' ? 1 : hrState === 'high' ? -1 : 0; }
+  }
+  if (eiDelta != null && base.length >= 3) score += eiDelta >= 3 ? 1 : eiDelta <= -3 ? -1 : 0;
+  out.hrState = hrState; out.score = Math.max(1, Math.min(5, score)); out.label = ['', 'Rough', 'Mixed', 'Solid', 'Good', 'Excellent'][out.score];
+  const L = [];
+  const pace = r.pace ? fmtPace(r.pace) : '–';
+  L.push(`${fmtV(r.km, 1)} km in ${fmtDur(r.min)}, ${pace} min/km (${fmtV(speed, 1)} km/h)${hr ? `, average heart rate ${fmtV(hr, 0)}${r.maxHr ? `, highest ${fmtV(r.maxHr, 0)}` : ''}` : ', no heart rate recorded'}. ` +
+    (kind === 'easy' ? `That is an easy-run effort (the plan's easy range is ${Z.easyKmh.join(' to ')} km/h, heart rate under ${Z.easyHr}).` : `That pace is in tempo territory (the plan's tempo range is ${Z.tempoKmh.join(' to ')} km/h, heart rate about ${Z.tempoHr.join(' to ')}).`));
+  if (hrState === 'good' && kind === 'easy') L.push(`Heart rate stayed under the easy limit of ${Z.easyHr}. ${speed > (Z.easyKmh[1] || 8.8) + 0.4 ? 'You were also faster than the plan\'s easy range while doing so, which points to better aerobic fitness.' : 'Keep it there; this is what builds the base.'}`);
+  if (hrState === 'warm' && kind === 'easy') L.push(`Heart rate averaged ${fmtV(hr, 0)}, a little above the ${Z.easyHr} easy limit.`);
+  if (hrState === 'high' && kind === 'easy') L.push(`Heart rate averaged ${fmtV(hr, 0)}, clearly above the ${Z.easyHr} easy limit, so this was harder than an easy run should be.`);
+  if (kind === 'tempo' && hrState) L.push(hrState === 'good' ? 'Heart rate matches a tempo effort.' : hrState === 'high' ? 'Heart rate was above the tempo band, so this was a hard effort.' : 'Heart rate was below the tempo band, so you may have had more in the tank.');
+  if (eiDelta != null && base.length >= 3) L.push(`Speed per heartbeat is ${fmtV(Math.abs(eiDelta), 1)}% ${eiDelta >= 0 ? 'better' : 'worse'} than your median of the last ${base.length} ${kind} runs (4 months). ${eiDelta >= 3 ? 'That is a real sign of progress.' : eiDelta <= -3 ? 'A dip like this usually means fatigue, heat or illness, not lost fitness.' : 'That is steady.'}`);
+  else if (hr) L.push('There are too few earlier runs of this type with heart rate to compare yet.');
+  if (prev && prev !== r && prev.pace && r.pace) { const d = r.pace - prev.pace; L.push(`Previous run: ${fmtV(prev.km, 1)} km at ${fmtPace(prev.pace)}${prev.hr ? `, heart rate ${fmtV(prev.hr, 0)}` : ''} (${fmtDay(dayMs(prev.date), {day: 'numeric', month: 'short'})}). This one was ${Math.abs(Math.round(d))} s/km ${d <= 0 ? 'faster' : 'slower'}.`); }
+  out.how = L;
+  const W = [], ph = curPhase(P), pk = rngNums(ph?.easy || '')[0];
+  if (kind === 'easy' && hrState === 'high') W.push(`Slow down by 20 to 30 s/km until your heart rate holds under ${Z.easyHr}. Walking breaks are fine.`);
+  else if (kind === 'easy' && hrState === 'warm') W.push(`Ease off slightly so the average stays under ${Z.easyHr}.`);
+  if (kind === 'easy' && pk && r.km && r.km < pk * 0.9) W.push(`The plan asks for about ${pk} km easy at this stage; this run was ${fmtV(r.km, 1)} km.`);
+  if (r.maxHr && r.maxHr >= 185 && kind === 'easy') W.push(`Highest heart rate was ${fmtV(r.maxHr, 0)}. Hills or surges push it up; keep the effort even.`);
+  const goalRuns = P?.goals?.runs_per_week, wk = weekly(1)[0];
+  if (goalRuns && wk && dayMs(r.date) >= wk.t - 6 * 3600e3 && wk.n < goalRuns) W.push(`This week: ${wk.n} of ${goalRuns} planned runs so far.`);
+  if (eiDelta != null && eiDelta <= -3 && base.length >= 3) W.push('Check sleep, recovery and the weather before reading this as a drop in fitness.');
+  if (!W.length) W.push('Nothing to fix. Repeat it and keep the easy runs easy.');
+  out.work = W;
+  return out;
+}
+function goalGap(P, A){
+  const fm = P?.goals?.four_mijl || {}, pb = secOf(fm.pb), tg = secOf(fm.target); if (!pb || !tg) return null;
+  const sp = MILES4 / (pb / 3600), st = MILES4 / (tg / 3600);
+  const recent = S.acts.filter(a => isRun(a) && a.km >= 4 && dayMs(a.date) > Date.now() - 60 * DAY && runSpeed(a));
+  const best = recent.sort((a, b) => runSpeed(b) - runSpeed(a))[0] || null;
+  return {pb: fm.pb, target: fm.target, race: fm.race, raceDate: fm.race_date, sp, st, need: st - sp, needPct: (st / sp - 1) * 100, best, bestPct: best ? runSpeed(best) / st * 100 : null, thisPct: A.speed ? A.speed / st * 100 : null, days: fm.race_date ? Math.round((dayMs(fm.race_date) - dayMs(localISO())) / DAY) : null};
+}
+const dotsHtml = n => `<span class="rn-dots" role="img" aria-label="${n} of 5">${[1, 2, 3, 4, 5].map(i => `<i${i <= n ? ' class="on"' : ''}></i>`).join('')}</span>`;
+function runStatsHtml(A){
+  const r = A.r, c = (l, v, u) => `<div class="rn-st"><span>${esc(l)}</span><b>${esc(v)}</b>${u ? `<small>${esc(u)}</small>` : ''}</div>`;
+  return `<div class="rn-stats">${c('Distance', fmtV(r.km, 2), 'km')}${c('Time', fmtDur(r.min), '')}${c('Pace', fmtPace(r.pace), 'min/km')}${c('Speed', fmtV(A.speed, 1), 'km/h')}${c('Avg heart rate', r.hr ? fmtV(r.hr, 0) : '–', 'bpm')}${c('Highest', r.maxHr ? fmtV(r.maxHr, 0) : '–', 'bpm')}${c('Calories', r.kcal ? fmtV(r.kcal, 0) : '–', 'kcal')}${A.ei ? c('Speed per heartbeat', fmtV(A.ei, 2), 'km/h per 100 bpm') : ''}</div>`;
+}
+function runPanelHtml(P){
+  if (!S.loaded.garmin) return '<div class="rn-body"><p class="muted small">Loading Garmin data</p></div>';
+  const runs = S.acts.filter(a => isRun(a) && a.km >= 0.5);
+  if (!runs.length) return '<div class="rn-body"><p class="muted small">No runs found in the Garmin data yet. Press the sync button on the Health tab after your next run.</p></div>';
+  const last = runs[runs.length - 1], A = analyzeRun(last, P), G = goalGap(P, A);
+  const when = fmtDay(dayMs(last.date), {weekday: 'long', day: 'numeric', month: 'long'}) + (last.time ? ', ' + last.time : '');
+  const hist = runs.slice(-11, -1).reverse().map(r => { const a = analyzeRun(r, P); return `<details class="rn-h"><summary><span class="rn-hd">${esc(fmtDay(dayMs(r.date), {weekday: 'short', day: 'numeric', month: 'short'}))}</span><span>${fmtV(r.km, 1)} km</span><span>${fmtPace(r.pace)} /km</span><span>${r.hr ? 'HR ' + fmtV(r.hr, 0) : ''}</span>${dotsHtml(a.score)}</summary><div class="rn-hb">${runStatsHtml(a)}${a.how.map(t => `<p>${esc(t)}</p>`).join('')}<h5>To work on</h5><ul>${a.work.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div></details>`; }).join('');
+  return `<div class="rn-body">
+    <section class="rn-last"><div class="rn-top"><div><h4>Latest run</h4><div class="small muted">${esc(when)}</div></div><div class="rn-rate">${dotsHtml(A.score)}<b>${esc(A.label)}</b></div></div>
+      ${runStatsHtml(A)}
+      <div class="rn-cols"><div><h5>How it went</h5>${A.how.map(t => `<p>${esc(t)}</p>`).join('')}</div>
+      <div><h5>To work on</h5><ul>${A.work.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+      ${G ? `<h5>Distance to your goal</h5><p>Goal: 4 miles in ${esc(G.target)}${G.race ? ' (' + esc(G.race) + (G.days != null ? ', ' + G.days + ' days to go' : '') + ')' : ''}, which is ${fmtV(G.st, 1)} km/h. Your PB of ${esc(G.pb)} was ${fmtV(G.sp, 1)} km/h, so you need ${fmtV(G.need, 1)} km/h more (+${fmtV(G.needPct, 0)}%).</p>
+      <p>${G.best ? `Your fastest run of 4 km or more in the last 60 days: ${fmtV(runSpeed(G.best), 1)} km/h on ${esc(fmtDay(dayMs(G.best.date), {day: 'numeric', month: 'short'}))}, ${fmtV(G.bestPct, 0)}% of goal speed.` : 'No run of 4 km or more in the last 60 days to compare with.'} This run: ${fmtV(G.thisPct, 0)}% of goal speed${A.kind === 'easy' ? '; easy runs are meant to be slower, the plan puts them at 73 to 80% of race speed' : ''}.</p>
+      <p class="small muted">Heart rate at race pace is not known yet. The first all-out 4 mile test is planned for ${esc((P.test_runs || [])[0]?.when || 'spring')}.</p>` : ''}</div></div>
+      <p class="small muted rn-how">Rating: starts at 3 of 5, plus 1 if heart rate matches the type of run, minus 1 if it was too high, plus or minus 1 if speed per heartbeat is 3% better or worse than your recent runs of the same type. Only heart rate, speed and distance are available from the watch export.</p>
+    </section>
+    <section><h4>Progress</h4><div class="rn-charts"><div><div class="small muted">Pace per run (min/km)</div><div class="chart rn-chart" data-k="pace"></div></div><div><div class="small muted">Speed per heartbeat (km/h per 100 bpm, higher is fitter)</div><div class="chart rn-chart" data-k="ei"></div></div></div></section>
+    ${hist ? `<section><h4>Earlier runs</h4><div class="rn-hist">${hist}</div></section>` : ''}
+  </div>`;
+}
+function initRunCharts(d){
+  const runs = S.acts.filter(a => isRun(a) && a.km >= 0.5 && a.pace && dayMs(a.date) > Date.now() - 365 * DAY);
+  const from = runs.length ? Math.max(Date.now() - 180 * DAY, dayMs(runs[0].date) - 3 * DAY) : null;
+  for (const el of d.querySelectorAll('.rn-chart:not([data-done])')) {
+    const ei = el.dataset.k === 'ei', pts = (ei ? runs.filter(r => r.hr && runSpeed(r)) : runs).filter(r => dayMs(r.date) >= (from || 0)).map(r => ({t: dayMs(r.date), v: ei ? runSpeed(r) / r.hr * 100 : r.pace / 60, tip: fmtV(r.km, 1) + ' km' + (r.hr ? ', HR ' + fmtV(r.hr, 0) : '')}));
+    el.dataset.done = '1';
+    lineChart(el, ei ? {points: pts, unit: 'km/h per 100 bpm', dec: 2, from, to: Date.now(), h: 150, label: 'Speed per heartbeat', empty: 'No runs with heart rate yet.'} : {points: pts, unit: 'min/km', dec: 2, fmtTick: v => fmtPace(v * 60), from, to: Date.now(), h: 150, label: 'Pace per run', empty: 'No runs with pace data yet.'});
+  }
+}
+document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details.run-tile') && d.open) initRunCharts(d); }, true);
+const runJump = (P, it) => { const l = itemLine(P, it); return `<li class="pi-wrap"><button type="button" class="pi t-run pi-jump" data-runjump><span class="pi-ic">${icon('run')}</span><div><b>${esc(l.text)}</b><div class="small muted">${esc([l.kind, l.sub].filter(Boolean).join(', '))}</div></div><span class="rn-more">Last run and history</span></button></li>`; };
+const runTile = (P, it) => { const l = itemLine(P, it); return `<li class="pi-wrap"><details class="run-tile"><summary class="pi t-run"><span class="pi-ic">${icon('run')}</span><div><b>${esc(l.text)}</b><div class="small muted">${esc([l.kind, l.sub].filter(Boolean).join(', '))}</div></div><span class="rn-more">Last run and history</span></summary>${runPanelHtml(P)}</details></li>`; };
+const planLi = (P, it, jump) => { if (it.type === 'run') return jump ? runJump(P, it) : runTile(P, it);  const l = itemLine(P, it), ty = itemType(P, it); return `<li class="pi t-${ty}"><span class="pi-ic">${icon(ty)}</span><div><b>${esc(l.text)}</b><div class="small muted">${esc([l.kind, l.sub].filter(Boolean).join(', '))}</div></div></li>`; };
 /* Muscle names become small body icons (front or back view, the muscle highlighted); the name shows on hover or tap. */
 const MU_BODY = '<circle cx="12" cy="4.2" r="3.1"/><rect x="7.2" y="8.6" width="9.6" height="13" rx="2.6"/><rect x="3.2" y="9.2" width="3.2" height="12.2" rx="1.6"/><rect x="17.6" y="9.2" width="3.2" height="12.2" rx="1.6"/><rect x="7.6" y="22.4" width="4" height="16" rx="1.8"/><rect x="12.4" y="22.4" width="4" height="16" rx="1.8"/>';
 const MU = {
@@ -1565,7 +1662,7 @@ $('#fit').addEventListener('keydown', e => {
   commitOrder(list);
   document.querySelector(`#fit .ex-list[data-s="${CSS.escape(s)}"] .ex[data-id="${CSS.escape(id)}"] .drag`)?.focus();
 });
-const planKey = () => [S.cache.plan?.sig || (S.plan ? JSON.stringify(S.plan).length : 0), planDay, S.src.plan?.readAt, S.src.plan?.err, S.loaded.plan, localISO(), JSON.stringify(S.planOps), !!S.mcp, tDate()].join('|');
+const planKey = () => [S.cache.plan?.sig || (S.plan ? JSON.stringify(S.plan).length : 0), planDay, S.src.plan?.readAt, S.src.plan?.err, S.loaded.plan, localISO(), JSON.stringify(S.planOps), !!S.mcp, tDate(), S.acts.length + (S.acts[S.acts.length - 1]?.date || ''), S.loaded.garmin].join('|');
 function renderPlan(){
   const el = $('#fit');
   const P = planView();
@@ -1599,7 +1696,7 @@ function renderPlan(){
   <div class="cols3">
     <div class="a-plan">
       <h3>Planned today <span class="h-sub">${esc(DNAMES[today])}</span></h3>
-      <ul class="plan-items">${dayItems(today).map(it => planLi(P, it)).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
+      <ul class="plan-items">${dayItems(today).map(it => planLi(P, it, true)).join('') || '<li class="muted">Nothing planned.</li>'}</ul>
     </div>
     <div class="a-run">
       <h3>Running</h3>
@@ -1660,6 +1757,11 @@ function tickStamp(){
 $('#fit').addEventListener('click', e => {
   const d = e.target.closest('button[data-day]'); if (d) { planDay = d.dataset.day; renderPlan(); document.querySelector('#fit .days').scrollIntoView({block: 'nearest'}); return; }
   if (e.target.closest('#p-refresh')) { loadOneDrive(true); return; }
+  if (e.target.closest('[data-runjump]')) {
+    const open = () => { const d = document.querySelector('#fit details.run-tile'); if (d) { d.open = true; d.scrollIntoView({behavior: 'smooth', block: 'start'}); } };
+    const t = DKEYS[new Date().getDay()]; if (planDay !== t) { planDay = t; el_fitReset(); }
+    open(); return;
+  }
   const ex = e.target.closest('[data-expand]');
   if (ex) { const r = ex.dataset.expand; planExpand[r] = !planExpand[r]; for (const d of ex.closest('.sess').querySelectorAll('details.how')) d.open = planExpand[r]; ex.setAttribute('aria-pressed', String(planExpand[r])); return; }
   if (e.target.closest('#plan-save')) { savePlan(); return; }
