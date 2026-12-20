@@ -878,7 +878,7 @@ function renderHealth(){
   }
   // table
   if (S.hEdit) { renderHEdit(false); return; }
-  $('#h-hint').textContent = 'Every entry you saved. Use the cogwheel to add past days or correct values.';
+  $('#h-hint').textContent = 'Every entry you saved. Use ' + (document.documentElement.dataset.skin === 'classic' ? 'the cogwheel' : 'the Edit menu') + ' to add past days or correct values.';
   $('#h-edit-btn').hidden = false;
   const rows = sortedHealth().reverse();
   const mk = S.cfg.measurements.filter(m => rows.some(r => r.m?.[m.key] != null));
@@ -1175,6 +1175,7 @@ function itemLine(P, it){
 function exRow(P, item, sKey, id, used){
   const ex = P.exercises?.[item.ex] || {name: item.ex};
   const alts = Array.isArray(ex.alternatives) ? ex.alternatives : [], cues = Array.isArray(ex.cues) ? ex.cues : [];
+  const avoid = Array.isArray(ex.avoid) ? ex.avoid : ex.avoid ? [ex.avoid] : Array.isArray(ex.mistakes) ? ex.mistakes : [];
   const ed = sKey && planEditable(), nm = (item.label ? item.label + '. ' : '') + (ex.name || item.ex);
   const usedIn = (used?.[item.ex] || []).length > 1 ? ` (also changes it in ${used[item.ex].filter(t => t !== P.sessions?.[sKey]?.title).join(', ')})` : '';
   const altHtml = alts.map(a => `<div class="alt">${figOk(a.figure) ? `<button class="fig-box" type="button" data-zoom aria-pressed="false" aria-label="Enlarge the drawing">${figThumb(a.figure, 'fig')}</button>` : ''}<div><b>${esc(a.name)}</b><div class="small muted">${esc(a.why || '')}</div></div>${ed ? `<button type="button" class="mk-main" data-ex="${esc(item.ex)}" data-alt="${esc(a.name)}" title="Swap with ${esc(ex.name || item.ex)}${esc(usedIn)}">Make main</button>` : ''}</div>`).join('');
@@ -1183,7 +1184,7 @@ function exRow(P, item, sKey, id, used){
     ${muscleIcons(ex.muscles)}
     ${ed ? `<div class="sw ed-sw"><input class="ed" data-f="sets" value="${esc(item.sets || '')}" aria-label="Sets and reps, ${esc(nm)}" placeholder="Sets x reps" size="${Math.max(6, String(item.sets || '').length)}"><input class="ed small-ed" data-f="weight" value="${esc(item.weight || '')}" aria-label="Weight, ${esc(nm)}" placeholder="Weight" size="${Math.max(6, String(item.weight || '').length)}"></div>` : `<div class="sw">${item.sets ? `<span class="sw-sets">${esc(item.sets)}</span>` : ''}${item.weight ? `<span class="sw-w">${esc(item.weight)}</span>` : ''}</div>`}
     ${item.notes ? `<div class="nt">${esc(item.notes)}</div>` : ''}
-    ${cues.length || alts.length ? `<details class="how"><summary>How to do it${alts.length ? ` <span class="muted">and ${alts.length} ${alts.length === 1 ? 'alternative' : 'alternatives'}</span>` : ''}</summary><div class="how-body">${cues.length ? `<section><h4>Steps and cues</h4><ul>${cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul></section>` : ''}${alts.length ? `<section><h4>Alternatives</h4><div class="alts">${altHtml}</div></section>` : ''}</div></details>` : ''}
+    ${cues.length || alts.length || ex.muscles || ex.tip || avoid.length ? `<details class="how"><summary>Details <span class="muted">${[ex.muscles ? 'muscles' : '', cues.length ? 'form' : '', alts.length ? alts.length + (alts.length === 1 ? ' alternative' : ' alternatives') : ''].filter(Boolean).join(', ')}</span></summary><div class="how-body">${ex.muscles ? `<section><h4>Muscles worked</h4>${muscleIcons(ex.muscles)}<p class="mus">${esc(ex.muscles)}. Hover or tap a picture for the muscle name.</p></section>` : ''}${cues.length ? `<section><h4>How to do it</h4><ul class="do">${cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul></section>` : ''}${avoid.length ? `<section><h4>Avoid</h4><ul class="dont">${avoid.map(c => `<li>${esc(c)}</li>`).join('')}</ul></section>` : ''}${ex.tip ? `<section><h4>Tip</h4><p class="tipbox">${esc(ex.tip)}</p></section>` : ''}${alts.length ? `<section><h4>Alternatives</h4><div class="alts">${altHtml}</div></section>` : ''}</div></details>` : ''}
   </div>`;
 }
 const minIcon = h => { const t = String(h).toLowerCase(); return /push-?up/.test(t) ? ['pushup', 'push'] : /chin|pull-?up/.test(t) ? ['chinup', 'pull'] : /hang/.test(t) ? ['hang', 'pull'] : /step|walk/.test(t) ? ['steps', 'run'] : /protein/.test(t) ? ['egg', 'sport'] : /creatine/.test(t) ? ['jar', 'joint'] : ['tick', 'rest']; };
@@ -1766,7 +1767,7 @@ function renderBody(){
   const el = $('#body-stats'); if (!el) return;
   const fs = Array.isArray(S.body?.fields) ? S.body.fields : [];
   el.innerHTML = fs.length ? fs.map(f => `<div class="card stat"><div class="small muted">${esc(f.label)}</div><div class="v num" style="font-size:22px">${esc(f.value || '–')} <small>${esc(f.value ? f.unit || '' : '')}</small></div>${f.note ? `<div class="d">${esc(f.note)}</div>` : ''}</div>`).join('')
-    : `<div class="empty" style="grid-column:1/-1">${S.loaded.body ? 'No body stats yet. Use the cogwheel to add height, wingspan and so on.' : 'Loading'}</div>`;
+    : `<div class="empty" style="grid-column:1/-1">${S.loaded.body ? 'No body stats yet. Use ' + (document.documentElement.dataset.skin === 'classic' ? 'the cogwheel' : 'the Edit menu') + ' to add height, wingspan and so on.' : 'Loading'}</div>`;
 }
 function bodyDialog(){
   let list = (Array.isArray(S.body?.fields) ? S.body.fields : []).map(f => ({...f}));

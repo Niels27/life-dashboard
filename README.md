@@ -47,3 +47,6 @@ before the page may use the connector.
 
 ## Task controls (task detail page)
 Run now (two presses, it costs tokens), Pause/Resume and Change schedule use the viewer's own Claude Code Remote connection (`fire_trigger`, `update_trigger`, `list_triggers`, declared). Pause/schedule send `enabled` / `CRON_TZ=Europe/Amsterdam <cron>` to the routine and mirror it into db `tasks/<id>` (`enabled`, `cron`, `tz`, `scheduleText`, `activeSince`). Pause state is read from `list_triggers` on load and every 30 minutes. If Claude refuses the change for a routine, the page shows the refusal; nothing is changed in that case. Not verified from a session: session-side `update_trigger` is refused for these routines, so whether the page's connection is allowed is only known after the first real click.
+
+## Looks (Japanese and classic)
+The page has two looks. The Japanese look ("Sumi", hero with Mount Fuji, light and dark) is the CSS block `<style id="sumi-css">` in `app/index.html` plus `app/skin.js`. Switching it off gives the classic look. The small "Look: ..." link at the bottom of every page switches between them; the choice is kept per browser in localStorage (`ld3.skin`). Restore points: git commit 82a0d28 is the last version before the Japanese look existed.
