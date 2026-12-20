@@ -334,7 +334,7 @@ h3 .h-sub{font:400 13px 'Zen Maru Gothic',system-ui,sans-serif;color:var(--mute)
 .ex>.sw{grid-column:2/-1;grid-row:2;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:2px 0}
 .ex>.nt{grid-column:2/-1;grid-row:3;align-self:start}
 .ex>details.how{grid-column:1/-1;grid-row:4;margin-top:8px}
-.ex .nm{font-weight:600;font-size:16px}
+.ex .nm{font-weight:600;font-size:18px}
 .sw-sets{font-weight:700;font-size:15px;padding:3px 11px;border-radius:8px;background:var(--blue-wash);color:var(--blue);font-variant-numeric:tabular-nums}
 .sw-w{font-size:14px;padding:3px 11px;border-radius:8px;background:var(--hover);color:var(--ink);font-variant-numeric:tabular-nums}
 .ex .nt{font-size:14px;color:var(--mute)}
@@ -507,6 +507,12 @@ html[data-skin=classic] .hello .date{margin:0;color:var(--band-ink);opacity:.75;
 html[data-skin=classic] header.hero{max-width:none;margin:0;border-radius:0;box-shadow:none;overflow:visible}
 html[data-skin=classic] header.hero .wrap{padding:20px 20px 24px}
 html[data-skin=classic] #strip{margin:16px 0 0}
+/* round 15 */
+.mn-left{display:block;margin-top:4px;font-size:11.5px!important;opacity:.85}
+button.tp-go{display:flex;align-items:center;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.plan-items li:has(>button.tp-go):hover{border-color:var(--blue)}
+html:not([data-skin=classic]) #p-refresh{display:none}
+.vt{gap:8px}
 </style>
 <script>try{if(localStorage.getItem('ld3.skin')==='classic')document.documentElement.dataset.skin='classic'}catch(e){}</script>
 <style id="sumi-css">
@@ -606,12 +612,12 @@ button.chip:hover{background:var(--panel);border-color:var(--blue)}
 .banner{border-radius:14px}
 .stat .v{font-family:var(--serif)}
 
-/* weekdays: coloured badge with the kanji, from Monday to Sunday */
-.days button .dh b::before,.tick-days .wd::before{display:inline-grid;place-items:center;width:23px;height:23px;margin-right:7px;border-radius:50%;background:var(--dc);color:#fff;font:700 12px/1 var(--serif);vertical-align:1px;letter-spacing:0;text-transform:none}
-.tick-days .wd::before{display:grid;margin:0 auto 3px}
-.d-1 .dh b::before,.d-1 .wd::before{content:"月"}.d-2 .dh b::before,.d-2 .wd::before{content:"火"}.d-3 .dh b::before,.d-3 .wd::before{content:"水"}.d-4 .dh b::before,.d-4 .wd::before{content:"木"}
-.d-5 .dh b::before,.d-5 .wd::before{content:"金";color:#1b2430}.d-6 .dh b::before,.d-6 .wd::before{content:"土"}.d-7 .dh b::before,.d-7 .wd::before{content:"日";color:#1b2430;box-shadow:inset 0 0 0 1px var(--line)}
-.days button.d-5 .dh b::before,.tick-days button.d-5 .wd::before,.days button.d-7 .dh b::before,.tick-days button.d-7 .wd::before{color:#1b2430}
+/* weekdays: full name as its own header, kanji at the end of the name */
+.days button .dh b::after,.tick-days .wd::after{margin-left:7px;font:700 1.2em/1 var(--serif);color:color-mix(in srgb,var(--dc) 55%,var(--ink));letter-spacing:0;text-transform:none}
+.days button .dh{padding-bottom:7px;margin-bottom:4px;border-bottom:1px solid color-mix(in srgb,var(--dc) 35%,var(--line))}
+.days .dh b{font-size:16px}
+.d-1 .dh b::after,.d-1 .wd::after{content:"月"}.d-2 .dh b::after,.d-2 .wd::after{content:"火"}.d-3 .dh b::after,.d-3 .wd::after{content:"水"}.d-4 .dh b::after,.d-4 .wd::after{content:"木"}
+.d-5 .dh b::after,.d-5 .wd::after{content:"金"}.d-6 .dh b::after,.d-6 .wd::after{content:"土"}.d-7 .dh b::after,.d-7 .wd::after{content:"日"}
 .days button,.tick-days button{border-radius:16px}
 .days button.today{box-shadow:inset 0 2px 0 var(--blue)}
 
@@ -622,7 +628,7 @@ button.chip:hover{background:var(--panel);border-color:var(--blue)}
 .ed-sw input.ed{border-color:transparent;background:var(--hover);border-radius:10px}
 .ed-sw input.ed:hover{border-color:var(--mute)}
 body:not(.editing) .ex .drag,body:not(.editing) .mk-main{display:none}
-details.how{border-radius:16px;background:var(--bg)}
+details.how{border-radius:16px;background:var(--hover)}
 details.how>summary{min-height:44px}
 .how-body{gap:8px 18px}
 .how-body h4{display:flex;align-items:center;gap:8px}
@@ -731,10 +737,6 @@ footer.wave p{padding:14px 20px 34px;text-align:center;font-size:13px;color:var(
         <div>
           <div class="sec-h"><h2>Training today</h2></div>
           <ul class="plan-items" id="today-plan"></ul>
-        </div>
-        <div>
-          <div class="sec-h"><h2>Pages</h2><button class="btn cog" type="button" data-linkedit aria-label="Edit pages" title="Edit pages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
-          <ul class="links" id="links"></ul>
         </div>
       </div>
     </div>
