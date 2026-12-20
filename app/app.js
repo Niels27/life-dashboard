@@ -2041,7 +2041,7 @@ document.addEventListener('click', e => { if (e.target.closest('#f-refresh')) lo
 function route(){
   const h = location.hash.slice(1) || 'overview';
   let v = 'overview', tab = null, id = null;
-  if (h === 'health' || h === 'fitness' || h === 'finance') v = h;
+  if (h === 'health' || h === 'fitness' || h === 'finance' || h === 'japanese') v = h;
   else if (TAB_TASK[h]) { v = 'task'; tab = h; id = TAB_TASK[h]; }
   else if (h.startsWith('task-')) { v = 'task'; id = h.slice(5); tab = Object.keys(TAB_TASK).find(k => TAB_TASK[k] === id) || null; }
   if (id) { if (id !== S.taskId) { S.taskId = id; S.runId = null; } loadTaskHistory(S.taskId); }
@@ -2058,6 +2058,7 @@ function renderView(){
   else if (S.view === 'health') { renderHealth(); renderBody(); renderActivity(); }
   else if (S.view === 'fitness') renderPlan();
   else if (S.view === 'finance') renderFinance();
+  else if (S.view === 'japanese') window.LDJa?.render();
 }
 function renderTodayPlan(){
   const el = $('#today-plan'); if (!el) return;
@@ -2098,6 +2099,7 @@ function attentionItems(){
     const k = 'bill:' + u.ym; if (seen[k]) continue;
     out.push({level: 'warn', title: 'Yearly bills ' + (u.current ? 'this month' : 'next month') + ', ' + eur0(u.total), text: u.bills.map(b => b.name.replace(/\s*\([a-z][^)]*\)$/, '') + ' ' + eur0(b.amount)).join(', '), href: '#finance', seenKey: k, sortAt: 0});
   }
+  out.push(...(window.LDJa?.attention() || []));
   return out.sort((a, b) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1) || (b.sortAt || b.at || 0) - (a.sortAt || a.at || 0));
 }
 function renderBell(){
@@ -2168,6 +2170,7 @@ async function start(){
     loadOneDrive(false); loadFinance(false); return;
   }
   S.db = db;
+  window.LDJa?.init(db, () => { renderBell(); });
   // A task doc with hidden: true is left off the dashboard entirely (list, strip, bell, sounds); its runs stay in the db.
   sub(db.collection('tasks'), 'tasks', s => { const all = docs(s); S.hiddenTasks = new Set(all.filter(t => t.hidden).map(t => t.id)); S.tasks = all.filter(t => !t.hidden); if (S.mcp && S.tasks.some(t => t.local && !S.local[t.id])) loadLocalTasks(); });
   sub(db.collection('runs').orderBy('startedAt', 'desc').limit(500), 'runs', s => {
