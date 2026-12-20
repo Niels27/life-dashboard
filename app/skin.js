@@ -50,20 +50,14 @@
   })();
   paintTheme(); petals.run();
 
-  /* hero character: the same girl as in the exercise drawings */
-  if (window.Figures) {
-    const g = $('#girl'); window.Figures.setStyle('ponytail');
-    g.innerHTML = window.Figures.svg('db_curl', 0, 'fig');
-    const el = g.querySelector('svg'); if (el && !reduce) window.Figures.animate(el);
-  }
+  if (window.Figures) window.Figures.setStyle('ponytail');
 
   /* one Edit control per tab; the original edit dialogs stay in the page and are opened from here */
   const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
   const MENUS = {
-    overview: [['Edit pages', '[data-linkedit]']],
     health: [['Edit past entries', '[data-hedit]'], ['Edit body stats', '[data-bodyedit]'], ['Edit measurement list', '#edit-meas']]
   };
-  for (const id of ['overview', 'health', 'fitness']) {
+  for (const id of ['health', 'fitness']) {
     const view = $('#v-' + id); if (!view) continue;
     const vt = document.createElement('div'); vt.className = 'vt';
     if (id === 'fitness') {
