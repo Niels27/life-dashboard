@@ -19,7 +19,7 @@ const FEMALE = /nanami|haruka|ayumi|kyoko|sayaka|mizuki|ichika|female|google|o-r
 let curUtter = null;
 const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
 function jaVoices(){ return synth ? synth.getVoices().filter(v => /^ja([-_]|$)/i.test(v.lang)) : []; }
-function pickVoice(){ const v = jaVoices(); return v.find(x => FEMALE.test(x.name)) || v[0] || null; }
+function pickVoice(){ const v = jaVoices(), loc = v.filter(x => x.localService); return loc.find(x => FEMALE.test(x.name)) || loc[0] || v.find(x => FEMALE.test(x.name)) || v[0] || null; }
 function setPlaying(text, on){
   for (const b of document.querySelectorAll('[data-ja=say]')) if (b.dataset.t === text) b.classList.toggle('ja-playing', on);
 }
@@ -31,13 +31,14 @@ function say(t){
   synth.cancel(); if (curUtter) setPlaying(curUtter.text, false);
   const u = new SpeechSynthesisUtterance(t); u.lang = 'ja-JP'; u.rate = .85; u.pitch = 1.5; u.volume = 1;
   if (v) u.voice = v;
-  u.onstart = () => setPlaying(t, true);
+  let started = false;
+  u.onstart = () => { started = true; setPlaying(t, true); };
   const stop = () => setPlaying(t, false);
   u.onend = stop;
   u.onerror = e => { stop(); if (e.error && e.error !== 'canceled' && e.error !== 'interrupted') note('Speech failed: ' + e.error); };
-  curUtter = u; setPlaying(t, true);
+  curUtter = u;
   setTimeout(() => { synth.speak(u); if (synth.paused) synth.resume(); }, 60);
-  setTimeout(() => { if (curUtter === u && !synth.speaking) setPlaying(t, false); }, 1500);
+  setTimeout(() => { if (curUtter === u && !started) { setPlaying(t, false); note(`The browser did not start speaking. Japanese voices found: ${jaVoices().length}, chosen: ${v ? v.name + (v.localService ? ' (local)' : ' (online)') : 'none'}. A browser with no usable voice, such as some app shells, stays silent.`); } }, 1800);
   return true;
 }
 if (synth) { synth.getVoices(); synth.onvoiceschanged = () => {}; }
