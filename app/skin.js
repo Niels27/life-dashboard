@@ -61,10 +61,8 @@
     const view = $('#v-' + id); if (!view) continue;
     const vt = document.createElement('div'); vt.className = 'vt';
     if (id === 'fitness') {
-      vt.innerHTML = `<button class="btn" type="button" id="vt-refresh">Refresh</button><button class="btn" type="button" aria-pressed="false">${ICON}<span>Edit plan</span></button>`;
+      vt.innerHTML = `<button class="btn" type="button" id="vt-refresh">Refresh</button>`;
       vt.firstChild.addEventListener('click', () => document.querySelector('#p-refresh')?.click());
-      const b = vt.lastChild;
-      b.addEventListener('click', () => { const on = document.body.classList.toggle('editing'); b.setAttribute('aria-pressed', String(on)); b.lastChild.textContent = on ? 'Done editing' : 'Edit plan'; });
     } else if (MENUS[id].length === 1) {
       vt.innerHTML = `<button class="btn" type="button">${ICON}<span>${MENUS[id][0][0]}</span></button>`;
       vt.firstChild.addEventListener('click', () => document.querySelector(MENUS[id][0][1])?.click());

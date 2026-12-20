@@ -508,6 +508,19 @@ html[data-skin=classic] header.hero{max-width:none;margin:0;border-radius:0;box-
 html[data-skin=classic] header.hero .wrap{padding:20px 20px 24px}
 html[data-skin=classic] #strip{margin:16px 0 0}
 /* round 15 */
+.task .where{display:inline-grid;vertical-align:middle;margin-left:8px;color:var(--mute)}.task .where svg{width:16px;height:16px}
+.pen-btn{display:inline-grid;place-items:center;width:30px;height:30px;margin-left:10px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--mute);cursor:pointer;vertical-align:middle}
+.pen-btn svg{width:15px;height:15px;stroke-width:2}
+.pen-btn:hover,.pen-btn[aria-pressed=true]{color:var(--blue);border-color:var(--blue)}
+.sess>.sec-h .pen-btn{margin-left:auto}.sess>.sec-h .pen-btn+.exp-all{margin-left:0}
+.ed-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.ed-row select,.ed-row input[type=text]{min-height:40px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:0 10px;font:inherit;max-width:100%}
+.ed-row select,.ed-row input[type=text]{width:auto}.ed-row .e-t{flex:0 0 104px}.ed-row .e-r,.ed-row .e-k{flex:1 1 90px;min-width:0}.ed-row .e-x,.ed-row .e-g{flex:1 1 200px}.ed-row .e-h{flex:0 1 190px}.ed-row .e-m{width:96px;flex:0 0 96px}
+.e-btns{display:flex;gap:4px;margin-left:auto;flex:0 0 auto}.e-btns .btn{min-width:38px;min-height:38px;padding:0}
+.e-days{display:flex;gap:4px;position:relative}.e-days label{cursor:pointer}.e-days input{position:absolute;opacity:0;pointer-events:none}
+.e-days span{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);font-size:12px;color:var(--mute)}
+.e-days input:checked+span{background:var(--blue);color:#fff;border-color:var(--blue)}.e-days input:focus-visible+span{outline:2px solid var(--blue);outline-offset:2px}
+.e-add{margin:10px 0}
 .mn-left{display:block;margin-top:4px;font-size:11.5px!important;opacity:.85}
 button.tp-go{display:flex;align-items:center;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 .plan-items li:has(>button.tp-go):hover{border-color:var(--blue)}
@@ -627,7 +640,7 @@ button.chip:hover{background:var(--panel);border-color:var(--blue)}
 .ex>.fig-box{border-radius:16px;width:112px}
 .ed-sw input.ed{border-color:transparent;background:var(--hover);border-radius:10px}
 .ed-sw input.ed:hover{border-color:var(--mute)}
-body:not(.editing) .ex .drag,body:not(.editing) .mk-main{display:none}
+.sess:not(.reorder) .ex .drag,.sess:not(.reorder) .mk-main{display:none}
 details.how{border-radius:16px;background:var(--hover)}
 details.how>summary{min-height:44px}
 .how-body{gap:8px 18px}

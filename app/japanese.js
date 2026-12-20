@@ -24,12 +24,12 @@ function setPlaying(text, on){
   for (const b of document.querySelectorAll('[data-ja=say]')) if (b.dataset.t === text) b.classList.toggle('ja-playing', on);
 }
 function note(t){ J.voiceNote = t; const n = $('#ja-note'); if (n) n.textContent = t || ''; }
-function say(t){
+function say(t, slow){
   if (!synth) { note('This browser has no speech output.'); return false; }
   const v = pickVoice();
   if (!v) note('No Japanese voice found on this device, so the browser may stay silent or read it badly. On Windows install the Japanese language pack (Settings > Time & language > Speech); Edge also offers the natural voice "Nanami".'); else note('');
   synth.cancel(); if (curUtter) setPlaying(curUtter.text, false);
-  const u = new SpeechSynthesisUtterance(t); u.lang = 'ja-JP'; u.rate = .85; u.pitch = 1.5; u.volume = 1;
+  const u = new SpeechSynthesisUtterance(t); u.lang = 'ja-JP'; u.rate = slow ? .45 : .85; u.pitch = 1.5; u.volume = 1;
   if (v) u.voice = v;
   let started = false;
   u.onstart = () => { started = true; setPlaying(t, true); };
@@ -41,6 +41,7 @@ function say(t){
   setTimeout(() => { if (curUtter === u && !started) { setPlaying(t, false); note(`The browser did not start speaking. Japanese voices found: ${jaVoices().length}, chosen: ${v ? v.name + (v.localService ? ' (local)' : ' (online)') : 'none'}. A browser with no usable voice, such as some app shells, stays silent.`); } }, 1800);
   return true;
 }
+document.addEventListener('contextmenu', e => { const b = e.target.closest('[data-ja=say]'); if (b) { e.preventDefault(); say(b.dataset.t, true); } });
 if (synth) { synth.getVoices(); synth.onvoiceschanged = () => {}; }
 
 /* ---------- sound check ---------- */

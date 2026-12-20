@@ -369,7 +369,7 @@ function renderTasks(){
     const sum = t.local && st.s !== 'ok' ? localHint(t, st) : st.s === 'missed' ? `No report for the run due ${fmtWhen(st.prev)}.` : last ? (last.summary || last.title || '') : (t.note || 'No reports yet');
     const badge = (st.isNew ? '<span class="badge new">New</span>' : '') + stBadge(st);
     const ct = costText(t);
-    return `<li class="trow"><a class="task s-${st.s}" href="#task-${esc(t.id)}"><span class="dot" aria-hidden="true"></span><span><span class="name">${esc(t.name)}</span>${badge}</span><span class="when">${esc(lastTxt)}${lastTxt && nextTxt ? '<br>' : ''}${esc(nextTxt)}</span><span class="sum">${esc(sum)}${ct ? `<span class="cost">${esc(ct)}</span>` : ''}</span></a><button type="button" class="task-cog" data-ctl-open="${esc(t.id)}" aria-label="Run, pause or change the schedule of ${esc(t.name)}" title="Run now, pause, schedule">${icon('pencil', 'gi')}</button></li>`;
+    return `<li class="trow"><a class="task s-${st.s}" href="#task-${esc(t.id)}"><span class="dot" aria-hidden="true"></span><span><span class="name">${esc(t.name)}</span><span class="where" title="${t.local ? 'Runs on your PC' : 'Runs in the Claude cloud'}" aria-label="${t.local ? 'Runs on your PC' : 'Runs in the Claude cloud'}">${icon(t.local ? 'pc' : 'cloud', 'gi')}</span>${badge}</span><span class="when">${esc(lastTxt)}${lastTxt && nextTxt ? '<br>' : ''}${esc(nextTxt)}</span><span class="sum">${esc(sum)}${ct ? `<span class="cost">${esc(ct)}</span>` : ''}</span></a><button type="button" class="task-cog" data-ctl-open="${esc(t.id)}" aria-label="Run, pause or change the schedule of ${esc(t.name)}" title="Run now, pause, schedule">${icon('pencil', 'gi')}</button></li>`;
   }).join('');
   const live = S.tasks.filter(t => t.activeSince || t.local).length;
   const wk = S.tasks.reduce((s, t) => s + (costOf(t)?.week || 0), 0);
@@ -392,7 +392,7 @@ function costOf(t){
 }
 function costText(t){
   const c = costOf(t); if (!c) return '';
-  return `≈ ${usd(c.avgUsd)} a run${c.avgTokens ? ` (${fmtTok(c.avgTokens)} tokens)` : ''}${c.week ? `, ${usd(c.week)} a week` : ''}`;
+  return `≈ ${usd(c.avgUsd)} a run${c.week ? `, ${usd(c.week)} a week` : ''}`;
 }
 
 
@@ -1091,6 +1091,8 @@ function curPhase(P){
 const IC = {
   pause: '<rect x="7" y="5" width="3.6" height="14" rx="1"/><rect x="13.4" y="5" width="3.6" height="14" rx="1"/>',
   warn: '<path d="M12 4 3 19.5h18z"/><path d="M12 10v4.5M12 17v.3"/>',
+  cloud: '<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17.3 8.7 4.6 4.6 0 0 1 17 18z"/>',
+  pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   strength: '<path d="M6.5 7v10M3.5 9.5v5M17.5 7v10M20.5 9.5v5M6.5 12h11"/>',
   push: '<circle cx="12.6" cy="5.4" r="1.9"/><path d="M4.5 20.5l3.6-6.3 3.4-4.4M11.5 9.8l7.6.6M20.6 4.5v15"/><path d="M8.1 14.2l3.2 1.2 1.4 5"/>',
@@ -1471,8 +1473,14 @@ function relabel(items){
   if (map.size) for (const it of items) if (typeof it.notes === 'string') it.notes = it.notes.replace(/(#|with )(\d+[a-z]?)\b/gi, (w, p, l) => map.has(l) ? p + map.get(l) : w);
 }
 function applyPlanOps(P, ops){
-  const touched = {sessions: new Set(), exercises: new Set()}, errors = [];
+  const touched = {sessions: new Set(), exercises: new Set(), schedule: false, mins: false}, errors = [];
   for (const op of ops) {
+    if (op.t === 'day') {
+      if (!Array.isArray(P.schedule)) P.schedule = [];
+      const e = P.schedule.find(x => x.day === op.d); if (e) e.items = op.items; else P.schedule.push({day: op.d, items: op.items});
+      touched.schedule = true; continue;
+    }
+    if (op.t === 'mins') { P.daily_minimums = op.list; touched.mins = true; continue; }
     if (op.t === 'set' || op.t === 'order') {
       const s = P.sessions?.[op.s]; const items = s && Array.isArray(s.items) ? s.items : null;
       if (!items) { errors.push(`session "${op.s}" is no longer in the plan`); continue; }
@@ -1526,6 +1534,8 @@ function patchPlanText(text, P, touched){
     const ind = lineIndent(text, sp.s), old = text.slice(sp.s, sp.e), orig = JSON.parse(old);
     reps.push([sp.s, sp.e, fmtExercise(orig, ind) === old ? fmtExercise(P.exercises[k], ind) : reindented(P.exercises[k], ind)]);
   }
+  if (touched.schedule) { const sp = spanAt(root, ['schedule']); if (!sp) throw new Error('schedule not found'); reps.push([sp.s, sp.e, reindented(P.schedule, lineIndent(text, sp.s))]); }
+  if (touched.mins) { const sp = spanAt(root, ['daily_minimums']); if (!sp) throw new Error('daily_minimums not found'); reps.push([sp.s, sp.e, reindented(P.daily_minimums, lineIndent(text, sp.s))]); }
   const v = spanAt(root, ['meta', 'version']), d = spanAt(root, ['meta', 'date']);
   if (v) { const n = Number(text.slice(v.s, v.e)); if (Number.isFinite(n)) reps.push([v.s, v.e, String(n + 1)]); }
   if (d) reps.push([d.s, d.e, JSON.stringify(localISO())]);
@@ -1560,11 +1570,88 @@ function opOrder(s, ids){
   if (!(base && itemIds(base).join('|') === ids.join('|'))) S.planOps.push({t: 'order', s, ids});
   savePlanOps();
 }
+function opDay(d, items){
+  S.planOps = S.planOps.filter(o => !(o.t === 'day' && o.d === d));
+  S.planOps.push({t: 'day', d, items}); savePlanOps();
+}
+function opMins(list){
+  S.planOps = S.planOps.filter(o => o.t !== 'mins');
+  S.planOps.push({t: 'mins', list}); savePlanOps();
+}
 function opSwap(ex, alt){
   S.planOps.push({t: 'swap', ex, alt});
   const P = applyPlanOps(structuredClone(S.plan), S.planOps).P;
   if (JSON.stringify(P.exercises?.[ex]) === JSON.stringify(S.plan.exercises?.[ex])) S.planOps = S.planOps.filter(o => !(o.t === 'swap' && o.ex === ex));
   savePlanOps();
+}
+
+/* ---------- day and minimums editors (pencil buttons) ---------- */
+const WDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+function dayDialog(d){
+  const P = planView(); if (!P) return;
+  let list = ((P.schedule || []).find(x => x.day === d)?.items || []).map(it => ({...it}));
+  const sess = Object.entries(P.sessions || {});
+  const kinds = [['session', 'Workout'], ['run', 'Run'], ['sport', 'Activity'], ['rest', 'Rest note']];
+  const row = (it, i) => `<div class="ed-row" data-i="${i}"><select class="e-t" aria-label="Type">${kinds.map(([k, l]) => `<option value="${k}"${it.type === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+    ${it.type === 'session' ? `<select class="e-r" aria-label="Workout">${sess.map(([k, v]) => `<option value="${esc(k)}"${it.ref === k ? ' selected' : ''}>${esc(dispTitle(v.title))}</option>`).join('')}</select>`
+      : it.type === 'run' ? `<select class="e-k" aria-label="Kind of run"><option value="easy"${it.kind !== 'quality' ? ' selected' : ''}>Easy run</option><option value="quality"${it.kind === 'quality' ? ' selected' : ''}>Faster run</option></select>`
+      : `<input class="e-x" type="text" maxlength="90" value="${esc(it.text || '')}" aria-label="Text" placeholder="${it.type === 'sport' ? 'For example Bouldering 1 h' : 'Rest'}">`}
+    ${it.type !== 'rest' ? `<input class="e-m" type="text" maxlength="40" value="${esc(it.time || '')}" placeholder="Time" aria-label="Time">` : ''}
+    <span class="e-btns"><button type="button" class="btn" data-up="${i}" aria-label="Move up">&uarr;</button><button type="button" class="btn" data-down="${i}" aria-label="Move down">&darr;</button><button type="button" class="btn" data-rm="${i}" aria-label="Remove">&times;</button></span></div>`;
+  openDialog(`<div id="e-wrap"><h2 id="dlg-h">${esc(DNAMES[d])}</h2><div id="e-rows"></div>
+    <div class="actions e-add"><button class="btn" type="button" data-add="session">Add workout</button><button class="btn" type="button" data-add="run">Add run</button><button class="btn" type="button" data-add="sport">Add activity</button><button class="btn" type="button" data-add="rest">Add rest note</button></div>
+    <div class="actions"><button class="btn primary" type="button" id="e-save">Save</button><button class="btn" type="button" id="e-cancel">Cancel</button></div></div>`, dl => {
+    const draw = () => { dl.querySelector('#e-rows').innerHTML = list.map(row).join('') || '<p class="muted small">Nothing planned on this day.</p>'; };
+    const sync = () => {
+      dl.querySelectorAll('.ed-row').forEach(r => {
+        const i = +r.dataset.i, it = list[i], t = r.querySelector('.e-t').value;
+        if (t !== it.type) { list[i] = t === 'session' ? {type: t, ref: sess[0]?.[0] || ''} : t === 'run' ? {type: t, kind: 'easy'} : t === 'rest' ? {type: t, text: 'Rest'} : {type: t, text: ''}; return; }
+        if (t === 'session') it.ref = r.querySelector('.e-r').value;
+        if (t === 'run') it.kind = r.querySelector('.e-k').value;
+        if (t === 'sport' || t === 'rest') it.text = r.querySelector('.e-x').value;
+        const m = r.querySelector('.e-m'); if (m) { const v = m.value.trim(); if (v) it.time = v; else delete it.time; }
+      });
+    };
+    draw();
+    dl.querySelector('#e-wrap').addEventListener('change', e => { if (e.target.matches('.e-t')) { sync(); draw(); } });
+    dl.querySelector('#e-wrap').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.add) { sync(); list.push(b.dataset.add === 'session' ? {type: 'session', ref: sess[0]?.[0] || ''} : b.dataset.add === 'run' ? {type: 'run', kind: 'easy'} : b.dataset.add === 'rest' ? {type: 'rest', text: 'Rest'} : {type: 'sport', text: ''}); draw(); return; }
+      if (b.dataset.rm != null) { sync(); list.splice(+b.dataset.rm, 1); draw(); return; }
+      if (b.dataset.up != null || b.dataset.down != null) { sync(); const i = +(b.dataset.up ?? b.dataset.down), j = b.dataset.up != null ? i - 1 : i + 1; if (j >= 0 && j < list.length) { [list[i], list[j]] = [list[j], list[i]]; draw(); } return; }
+      if (b.id === 'e-cancel') { closeDialog(); return; }
+      if (b.id === 'e-save') {
+        sync();
+        const items = list.filter(it => it.type === 'rest' || it.type === 'run' || (it.type === 'session' && it.ref) || (it.type === 'sport' && String(it.text || '').trim())).map(it => { const o = {...it}; if (o.text != null) o.text = String(o.text).trim() || (o.type === 'rest' ? 'Rest' : ''); return o; });
+        opDay(d, items); planMsg = null; closeDialog(); savePlan();
+      }
+    });
+  });
+}
+function minsDialog(){
+  const P = planView(); if (!P) return;
+  let list = (P.daily_minimums || []).map(m => ({...m, days: Array.isArray(m.days) ? [...m.days] : [...WDAYS]}));
+  const row = (m, i) => `<div class="ed-row ed-min" data-i="${i}"><input class="e-h" type="text" maxlength="60" value="${esc(m.habit || '')}" placeholder="Name" aria-label="Name"><input class="e-g" type="text" maxlength="400" value="${esc(m.target || '')}" placeholder="Target, for example 60-100 s total" aria-label="Target">
+    <span class="e-days" role="group" aria-label="Days">${WDAYS.map(w => `<label title="${esc(DNAMES[w])}"><input type="checkbox" class="e-d" data-d="${w}"${m.days.includes(w) ? ' checked' : ''}><span>${w.slice(0, 2)}</span></label>`).join('')}</span>
+    <span class="e-btns"><button type="button" class="btn" data-rm="${i}" aria-label="Remove">&times;</button></span></div>`;
+  openDialog(`<div id="e-wrap"><h2 id="dlg-h">Daily minimums</h2><div id="e-rows"></div>
+    <div class="actions e-add"><button class="btn" type="button" data-add="1">Add a minimum</button></div>
+    <div class="actions"><button class="btn primary" type="button" id="e-save">Save</button><button class="btn" type="button" id="e-cancel">Cancel</button></div></div>`, dl => {
+    const draw = () => { dl.querySelector('#e-rows').innerHTML = list.map(row).join(''); };
+    const sync = () => dl.querySelectorAll('.ed-row').forEach(r => { const m = list[+r.dataset.i]; m.habit = r.querySelector('.e-h').value; m.target = r.querySelector('.e-g').value; m.days = [...r.querySelectorAll('.e-d')].filter(c => c.checked).map(c => c.dataset.d); });
+    draw();
+    dl.querySelector('#e-wrap').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.add) { sync(); list.push({habit: '', target: '', days: [...WDAYS]}); draw(); dl.querySelectorAll('.e-h')[list.length - 1]?.focus(); return; }
+      if (b.dataset.rm != null) { sync(); list.splice(+b.dataset.rm, 1); draw(); return; }
+      if (b.id === 'e-cancel') { closeDialog(); return; }
+      if (b.id === 'e-save') {
+        sync();
+        const out = list.filter(m => m.habit.trim()).map(m => { const o = {...m, habit: m.habit.trim(), target: m.target.trim()}; if (!o.target) delete o.target; return o; });
+        opMins(out); planMsg = null; closeDialog(); savePlan();
+      }
+    });
+  });
 }
 function planBar(){
   const n = S.planOps.length;
@@ -1602,7 +1689,7 @@ async function savePlan(){
     const fresh = JSON.parse(f.text);
     const r = applyPlanOps(fresh, S.planOps);
     if (r.errors.length) throw {code: 'apply', message: r.errors.join('; ')};
-    if (!r.touched.sessions.size && !r.touched.exercises.size) { S.planOps = []; savePlanOps(); planMsg = {text: 'The file already has these values.'}; return; }
+    if (!r.touched.sessions.size && !r.touched.exercises.size && !r.touched.schedule && !r.touched.mins) { S.planOps = []; savePlanOps(); planMsg = {text: 'The file already has these values.'}; return; }
     const out = patchPlanText(f.text, r.P, r.touched);
     JSON.parse(out);
     if (!f.version) { const again = await readOd('workouts.json'); if (hashStr(again) !== hashStr(f.text)) throw {code: 'conflict'}; }
@@ -1716,15 +1803,15 @@ function renderPlan(){
       ${(() => { const all = doneItems(P, dayItems(tdKey)), li = d => tickLi(d.key, d.label, d.planned ? 'planned ' + (tdToday ? 'today' : 'that day') : '', tk, d.ic), st = all.filter(d => d.key.startsWith('w-')), ot = all.filter(d => !d.key.startsWith('w-')); return `<div class="tk-grp">Workout</div><ul class="ticks">${st.map(li).join('')}</ul><div class="tk-grp">Cardio</div><ul class="ticks">${ot.map(li).join('')}</ul>`; })()}
     </div>
     <div class="a-mins">
-      <h3>Daily minimums${tdToday ? '' : ' <span class="h-sub">' + esc(tdName) + '</span>'} <span class="stamp tk-stamp">${tickStamp()}</span></h3>
+      <h3>Daily minimums${tdToday ? '' : ' <span class="h-sub">' + esc(tdName) + '</span>'} <span class="stamp tk-stamp">${tickStamp()}</span>${planEditable() ? `<button class="pen-btn" type="button" data-minedit aria-label="Edit the daily minimums" title="Edit the daily minimums">${icon('pencil')}</button>` : ''}</h3>
       <ul class="ticks">${mins.map(m => tickLi(slug(m.habit), m.habit, m.target || '', tk, null, minIcon(m.habit))).join('') || '<li class="muted">None that day.</li>'}</ul>
     </div>
   </div>
   <div class="sec-h band-gap"><h2>Week plan</h2></div>
   <div class="days" role="group" aria-label="Day">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => `<button type="button" data-day="${d}" aria-pressed="${d === planDay}" class="d-${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].indexOf(d) + 1}${d === today ? ' today' : ''}"><span class="dh"><b>${esc(DNAMES[d])}</b>${d === today ? '<span class="dtoday">Today</span>' : ''}</span>${dayItems(d).map(i => `<span class="dl t-${itemType(P, i)}">${icon(itemType(P, i))}<span>${esc(shortLabel(P, i))}</span></span>`).join('') || '<span class="dl t-rest muted">Free</span>'}</button>`).join('')}</div>
-  <h3 style="margin-bottom:8px">${esc(DNAMES[planDay])}</h3>
+  <h3 style="margin-bottom:8px">${esc(DNAMES[planDay])}${planEditable() ? `<button class="pen-btn" type="button" data-dayedit="${esc(planDay)}" aria-label="Edit ${esc(DNAMES[planDay])}" title="Edit this day">${icon('pencil')}</button>` : ''}</h3>
   ${(() => { const rest = selItems.filter(it => !(it.type === 'session' && P.sessions?.[it.ref])); return rest.length ? `<ul class="plan-items">${rest.map(it => planLi(P, it)).join('')}</ul>` : selItems.length ? '' : '<ul class="plan-items"><li class="muted">Nothing planned.</li></ul>'; })()}
-  ${sessions.map(i => { const s = P.sessions[i.ref]; return `<div class="sess"><div class="sec-h" style="margin-bottom:8px"><h3 class="sess-t"><span class="sess-ic t-${itemType(P, i)}">${icon(itemType(P, i))}</span>${esc(dispTitle(s.title))}</h3><span class="small muted">${esc([s.duration, i.time].filter(Boolean).join(', '))}</span><button class="btn exp-all" type="button" data-expand="${esc(i.ref)}" aria-pressed="${!!planExpand[i.ref]}" title="Expand or collapse the details of this workout" aria-label="Expand or collapse the details of ${esc(dispTitle(s.title))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8l5 5 5-5M7 14l5 5 5-5"/></svg></button></div>${s.warmup ? `<div class="sess-note"><b>Warm-up</b><p>${esc(s.warmup)}</p></div>` : ''}<div class="ex-list" data-s="${esc(i.ref)}">${(s.items || []).map((it, j, arr) => exRow(P, it, i.ref, itemIds(arr)[j], used)).join('')}</div>${s.after ? `<div class="sess-note"><b>Afterwards</b><p>${esc(s.after)}</p></div>` : ''}</div>`; }).join('')}
+  ${sessions.map(i => { const s = P.sessions[i.ref]; return `<div class="sess${planReorder[i.ref] ? ' reorder' : ''}"><div class="sec-h" style="margin-bottom:8px"><h3 class="sess-t"><span class="sess-ic t-${itemType(P, i)}">${icon(itemType(P, i))}</span>${esc(dispTitle(s.title))}</h3><span class="small muted">${esc([s.duration, i.time].filter(Boolean).join(', '))}</span>${planEditable() ? `<button class="pen-btn" type="button" data-reorder="${esc(i.ref)}" aria-pressed="${!!planReorder[i.ref]}" aria-label="Edit ${esc(dispTitle(s.title))}" title="Edit this workout: move exercises, make an alternative the main one">${icon('pencil')}</button>` : ''}<button class="btn exp-all" type="button" data-expand="${esc(i.ref)}" aria-pressed="${!!planExpand[i.ref]}" title="Expand or collapse the details of this workout" aria-label="Expand or collapse the details of ${esc(dispTitle(s.title))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8l5 5 5-5M7 14l5 5 5-5"/></svg></button></div>${s.warmup ? `<div class="sess-note"><b>Warm-up</b><p>${esc(s.warmup)}</p></div>` : ''}<div class="ex-list" data-s="${esc(i.ref)}">${(s.items || []).map((it, j, arr) => exRow(P, it, i.ref, itemIds(arr)[j], used)).join('')}</div>${s.after ? `<div class="sess-note"><b>Afterwards</b><p>${esc(s.after)}</p></div>` : ''}</div>`; }).join('')}
   ${targetsHtml(P)}
   ${planEditable() ? '' : '<p class="small muted" style="margin-top:28px">Read-only here: editing needs the Microsoft 365 connector.</p>'}  <div id="plan-bar-host">${planBar()}</div>`;
   watchFigures(el);
@@ -1744,7 +1831,7 @@ function watchFigures(root){
   for (const svg of root.querySelectorAll('svg[data-fig]')) figIO.observe(svg);
 }
 function el_fitReset(){ $('#fit')._key = null; renderPlan(); }
-const planExpand = {};
+const planExpand = {}, planReorder = {};
 let tickDate = null;
 const tDate = () => tickDate && tickDate <= localISO() ? tickDate : localISO();
 async function setTickDate(d){
@@ -1765,6 +1852,10 @@ $('#fit').addEventListener('click', e => {
     const t = DKEYS[new Date().getDay()]; if (planDay !== t) { planDay = t; el_fitReset(); }
     open(); return;
   }
+  const rb = e.target.closest('[data-reorder]');
+  if (rb) { const r = rb.dataset.reorder; planReorder[r] = !planReorder[r]; rb.setAttribute('aria-pressed', String(planReorder[r])); rb.closest('.sess').classList.toggle('reorder', !!planReorder[r]); return; }
+  const de = e.target.closest('[data-dayedit]'); if (de) { dayDialog(de.dataset.dayedit); return; }
+  if (e.target.closest('[data-minedit]')) { minsDialog(); return; }
   const ex = e.target.closest('[data-expand]');
   if (ex) { const r = ex.dataset.expand; planExpand[r] = !planExpand[r]; for (const d of ex.closest('.sess').querySelectorAll('details.how')) d.open = planExpand[r]; ex.setAttribute('aria-pressed', String(planExpand[r])); return; }
   if (e.target.closest('#plan-save')) { savePlan(); return; }
