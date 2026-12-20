@@ -433,6 +433,24 @@ details.how>summary .muted{font-weight:400}
 .tg-pct svg{width:13px;height:13px;stroke-width:2.4}
 @media(max-width:600px){.tg{grid-template-columns:30px minmax(0,1fr) auto;row-gap:2px}.tg-v{grid-column:2;grid-row:2}.tg-n{grid-column:2;grid-row:1}.tg-ic{grid-row:1/span 2}.tg-pct{grid-column:3;grid-row:1/span 2}}
 
+/* ===== skin switch: the block below (id sumi-css) is the Japanese look; it is switched off for the classic look ===== */
+#theme .moon{display:none}html[data-theme=dark] #theme .moon{display:block}html[data-theme=dark] #theme .sun{display:none}
+@media(prefers-color-scheme:dark){html:not([data-theme=light]) #theme .moon{display:block}html:not([data-theme=light]) #theme .sun{display:none}}
+.skin-p{margin:0;padding:14px 20px 28px;text-align:center;font-size:12px;color:var(--mute)}
+.skin-p button{background:none;border:0;padding:4px 8px;color:inherit;font:inherit;text-decoration:underline dotted;cursor:pointer;min-height:0}
+.skin-p button:hover{color:var(--ink)}
+html[data-skin=classic] header.hero>svg.art,html[data-skin=classic] header.hero>canvas,html[data-skin=classic] #girl,html[data-skin=classic] .vt,html[data-skin=classic] footer.wave svg,html[data-skin=classic] .hello h1,html[data-skin=classic] .hanko{display:none}
+html[data-skin=classic] .brandrow{display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px}
+html[data-skin=classic] .brand{font:600 clamp(26px,3.6vw,34px)/1.1 Literata,Georgia,serif;margin-right:0}
+html[data-skin=classic] .brandrow nav{margin-right:auto}
+html[data-skin=classic] .hello{padding:2px 0 0;max-width:none}
+html[data-skin=classic] .hello .date{margin:0;color:var(--band-ink);opacity:.75;font-size:14px}
+html[data-skin=classic] header.hero{max-width:none;margin:0;border-radius:0;box-shadow:none;overflow:visible}
+html[data-skin=classic] header.hero .wrap{padding:20px 20px 24px}
+html[data-skin=classic] #strip{margin:16px 0 0}
+</style>
+<script>try{if(localStorage.getItem('ld3.skin')==='classic')document.documentElement.dataset.skin='classic'}catch(e){}</script>
+<style id="sumi-css">
 /* ===== redesign: Sumi (ink and indigo), Fuji hero, light and dark ===== */
 :root{--serif:'Shippori Mincho','Yu Mincho','Hiragino Mincho ProN',serif;--sans:'Zen Maru Gothic','Hiragino Maru Gothic ProN','Yu Gothic UI',system-ui,sans-serif;--ease:cubic-bezier(.16,1,.3,1)}
 :root{
@@ -573,6 +591,7 @@ footer.wave svg{display:block;width:100%;height:46px}
 footer.wave .w{fill:var(--bg);stroke:var(--wave);stroke-width:1.4}
 footer.wave p{padding:14px 20px 34px;text-align:center;font-size:13px;color:var(--mute);margin:0}
 
+.ja-char,.ja-bigw,.ja-big,.ja-k{font-family:var(--serif),'Noto Serif JP','Yu Mincho',serif!important}
 </style>
 </head>
 <body>
@@ -609,6 +628,7 @@ footer.wave p{padding:14px 20px 34px;text-align:center;font-size:13px;color:var(
         <a href="#finance" data-v="finance">Finance</a>
         <a href="#inbox" data-v="inbox">Inbox</a>
         <a href="#social" data-v="social">Social</a>
+        <a href="#japanese" data-v="japanese">Japanese</a>
       </nav>
       <div class="bell-wrap">
         <button class="ghost icon-btn" id="bell" type="button" aria-expanded="false" aria-controls="bell-pop" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="bell-n" id="bell-n" hidden></span></button>
@@ -660,6 +680,10 @@ footer.wave p{padding:14px 20px 34px;text-align:center;font-size:13px;color:var(
     </div>
   </section>
 
+  <section class="view" id="v-japanese" hidden>
+    <div id="ja"></div>
+  </section>
+
   <section class="view" id="v-task" hidden>
     <a class="back" href="#overview">Back to overview</a>
     <div class="sec-h"><h2 id="td-title"></h2><span class="small muted" id="td-sched"></span></div>
@@ -706,10 +730,13 @@ footer.wave p{padding:14px 20px 34px;text-align:center;font-size:13px;color:var(
 
 <div class="overlay" id="ov" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-h" id="dlg"></div></div>
 
-<footer class="wave"><svg aria-hidden="true"><defs><pattern id="sg" width="44" height="22" patternUnits="userSpaceOnUse"><g class="w"><circle cx="0" cy="11" r="22"/><circle cx="44" cy="11" r="22"/><circle cx="0" cy="11" r="15"/><circle cx="44" cy="11" r="15"/><circle cx="0" cy="11" r="8"/><circle cx="44" cy="11" r="8"/><circle cx="22" cy="22" r="22"/><circle cx="22" cy="22" r="15"/><circle cx="22" cy="22" r="8"/></g></pattern></defs><rect width="100%" height="100%" fill="url(#sg)"/></svg></footer>
+<footer class="wave"><svg aria-hidden="true"><defs><pattern id="sg" width="44" height="22" patternUnits="userSpaceOnUse"><g class="w"><circle cx="0" cy="11" r="22"/><circle cx="44" cy="11" r="22"/><circle cx="0" cy="11" r="15"/><circle cx="44" cy="11" r="15"/><circle cx="0" cy="11" r="8"/><circle cx="44" cy="11" r="8"/><circle cx="22" cy="22" r="22"/><circle cx="22" cy="22" r="15"/><circle cx="22" cy="22" r="8"/></g></pattern></defs><rect width="100%" height="100%" fill="url(#sg)"/></svg><p class="skin-p"><button type="button" id="skin-toggle">Look: Japanese</button></p></footer>
 <script src="vendor/marked.umd.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/figures.js"></script>
+<script src="ja-kana.js"></script>
+<script src="ja-seed.js"></script>
+<script src="japanese.js"></script>
 <script src="app.js"></script>
 <script src="skin.js"></script>
 </body>

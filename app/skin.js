@@ -15,6 +15,21 @@
     const next = isDark() ? 'light' : 'dark'; root.dataset.theme = next; ls.set('ld3.theme', next); paintTheme();
   });
 
+
+  /* skin switch: Japanese look (default) or the classic look. Remembered per browser. The classic look is the plain page without the sumi-css block. */
+  const sumi = $('#sumi-css'), skinBtn = $('#skin-toggle');
+  function applySkin(classic){
+    if (classic) root.dataset.skin = 'classic'; else delete root.dataset.skin;
+    sumi.disabled = classic;
+    const strip = $('#strip'), main = $('main.wrap'), hw = $('header.hero .wrap');
+    if (classic) hw.appendChild(strip); else main.prepend(strip);
+    skinBtn.textContent = classic ? 'Look: classic' : 'Look: Japanese';
+    skinBtn.title = classic ? 'Switch to the Japanese look' : 'Switch to the classic look';
+    document.dispatchEvent(new Event('skinchange'));
+  }
+  skinBtn.addEventListener('click', () => { const c = root.dataset.skin !== 'classic'; ls.set('ld3.skin', c ? 'classic' : 'sumi'); applySkin(c); });
+  applySkin(root.dataset.skin === 'classic');
+
   /* greeting */
   const hr = new Date().getHours();
   $('#hello').textContent = (hr < 5 ? 'Still up' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + ', Niels';
