@@ -400,7 +400,7 @@ details.how>summary .muted{font-weight:400}
 .ticks li.mn label{padding-right:58px;position:relative}
 
 /* weekday colours: Mon red, Tue blue, Wed orange, Thu purple, Fri yellow, Sat grey, Sun white */
-.d-1{--dc:#e5484d;--dl:12%;--dd:15%}.d-2{--dc:#3b82f6;--dl:12%;--dd:15%}.d-3{--dc:#f08a24;--dl:13%;--dd:16%}.d-4{--dc:#9b5de5;--dl:12%;--dd:16%}.d-5{--dc:#e6b800;--dl:15%;--dd:15%}.d-6{--dc:#8a909c;--dl:16%;--dd:18%}.d-7{--dc:#ffffff;--dl:100%;--dd:12%}
+.d-1{--dc:#e5484d;--dl:12%;--dd:15%}.d-2{--dc:#3b82f6;--dl:12%;--dd:15%}.d-3{--dc:#f08a24;--dl:13%;--dd:16%}.d-4{--dc:#9b5de5;--dl:12%;--dd:16%}.d-5{--dc:#e6b800;--dl:15%;--dd:15%}.d-6{--dc:#59606c;--dl:34%;--dd:36%}.d-7{--dc:#cdd1d8;--dl:62%;--dd:22%}
 .days button[class*=d-],.tick-days button[class*=d-]{background:light-dark(color-mix(in srgb,var(--dc) var(--dl),var(--panel)),color-mix(in srgb,var(--dc) var(--dd),var(--panel)))}
 .days button[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
 .days button.today[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink),inset 0 2px 0 var(--blue)}
@@ -584,6 +584,7 @@ button.chip:hover{background:var(--panel);border-color:var(--blue)}
 .tick-days .wd::before{display:grid;margin:0 auto 3px}
 .d-1 .dh b::before,.d-1 .wd::before{content:"月"}.d-2 .dh b::before,.d-2 .wd::before{content:"火"}.d-3 .dh b::before,.d-3 .wd::before{content:"水"}.d-4 .dh b::before,.d-4 .wd::before{content:"木"}
 .d-5 .dh b::before,.d-5 .wd::before{content:"金";color:#1b2430}.d-6 .dh b::before,.d-6 .wd::before{content:"土"}.d-7 .dh b::before,.d-7 .wd::before{content:"日";color:#1b2430;box-shadow:inset 0 0 0 1px var(--line)}
+.days button.d-5 .dh b::before,.tick-days button.d-5 .wd::before,.days button.d-7 .dh b::before,.tick-days button.d-7 .wd::before{color:#1b2430}
 .days button,.tick-days button{border-radius:16px}
 .days button.today{box-shadow:inset 0 2px 0 var(--blue)}
 
