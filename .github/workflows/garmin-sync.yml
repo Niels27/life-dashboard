@@ -1,0 +1,46 @@
+name: Garmin sync
+
+on:
+  schedule:
+    - cron: "47 7 * * *"   # 07:47 UTC = 08:47 Europe/Amsterdam in winter, 09:47 in summer
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: garmin-sync
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GARMIN_PERSONAL_API_KEY: ${{ secrets.GARMIN_PERSONAL_API_KEY }}
+      MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
+      MS_REFRESH_TOKEN: ${{ secrets.MS_REFRESH_TOKEN }}
+      REMOTE_DIR: Documenten/health/logs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Download current logs from OneDrive
+        run: |
+          python tools/onedrive_sync.py download logs/cardio.csv "$REMOTE_DIR/cardio.csv"
+          python tools/onedrive_sync.py download logs/daily.csv "$REMOTE_DIR/daily.csv"
+      - name: Sync Garmin
+        run: python tools/garmin_sync.py
+      - name: Upload logs to OneDrive
+        run: |
+          python tools/onedrive_sync.py upload logs/cardio.csv "$REMOTE_DIR/cardio.csv"
+          python tools/onedrive_sync.py upload logs/daily.csv "$REMOTE_DIR/daily.csv"
+          python tools/write_sync_status.py ok "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          python tools/onedrive_sync.py upload logs/garmin_sync_status.json "$REMOTE_DIR/garmin_sync_status.json"
+      - name: Record failure
+        if: failure()
+        run: |
+          python tools/write_sync_status.py failed "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          python tools/onedrive_sync.py upload logs/garmin_sync_status.json "$REMOTE_DIR/garmin_sync_status.json" || true
