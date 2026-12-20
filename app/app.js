@@ -108,8 +108,6 @@ function runsFor(id){
   const map = new Map();
   for (const r of (S.taskRuns[id] || [])) map.set(r.id, r);
   for (const r of S.runs) if (r.taskId === id) map.set(r.id, r);
-  const gs = id === 'garmin-sync' ? S.garminStatus : null;
-  if (gs && Date.parse(gs.finishedAt)) map.set('file-' + gs.finishedAt, {id: 'file-' + gs.finishedAt, taskId: id, status: gs.status === 'ok' ? 'ok' : 'error', startedAt: gs.finishedAt, finishedAt: gs.finishedAt, title: 'Garmin sync', summary: gs.status === 'ok' ? 'Synced by GitHub Actions, no tokens used' : 'The GitHub Actions sync failed', links: gs.runUrl ? [{label: 'GitHub run', url: gs.runUrl}] : []});
   return [...map.values()].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
 }
 const runWhen = r => !r ? '' : r.dateOnly ? fmtDay(Date.parse(r.startedAt), {weekday: 'short', day: 'numeric', month: 'short'}) : fmtWhen(Date.parse(r.finishedAt || r.startedAt));
@@ -393,7 +391,6 @@ function costOf(t){
   return {...c, week: c.avgUsd * runsPerWeek(t)};
 }
 function costText(t){
-  if (t.id === 'garmin-sync' && S.garminStatus?.runner === 'github-actions') return 'Runs on GitHub, no tokens';
   const c = costOf(t); if (!c) return '';
   return `≈ ${usd(c.avgUsd)} a run${c.week ? `, ${usd(c.week)} a week` : ''}`;
 }
@@ -662,13 +659,21 @@ function renderTaskDetail(){
   $('#td-title').textContent = t.name;
   renderTodo(t);
   $('#td-sched').innerHTML = esc([t.scheduleText, st.next ? 'next ' + fmtWhen(st.next) : '', costText(t) ? costText(t) + (S.costs?.updatedAt ? ' (from ' + (costOf(t).runs || '?') + ' runs, updated ' + fmtWhen(Date.parse(S.costs.updatedAt)) + ')' : '') : ''].filter(Boolean).join(', ')) + (t.page && isHttps(t.page.url) && !(String(st.runs[0]?.body || '').length > 1500) ? ` · <a href="${esc(t.page.url)}" target="_blank" rel="noopener noreferrer">${esc(t.page.label || 'Open page')}</a>` : '');
-  const runs = st.runs;
+  renderNewsSel();
+  let runs = st.runs;
+  if (S.newsTab && NEWS[t.id]) {
+    loadNewsArchive(t.id);
+    const have = new Set(runs.map(r => localISO(new Date(Date.parse(r.startedAt)))));
+    const extra = (S.newsArch[t.id] || []).filter(a => !have.has(a.date)).map(a => ({id: 'od-' + a.name, taskId: t.id, status: 'ok', startedAt: a.date + 'T12:00:00', finishedAt: a.date + 'T12:00:00', dateOnly: true, title: t.name + ', ' + fmtDay(dayMs(a.date), {day: 'numeric', month: 'long'}), summary: 'Saved report from OneDrive', odUri: a.uri, file: 'Claude Reports/' + NEWS[t.id].dir + '/' + a.name}));
+    runs = [...runs, ...extra].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
+  }
   if (!runs.find(r => r.id === S.runId)) S.runId = runs[0]?.id || null;
   $('#td-runs').innerHTML = runs.length ? runs.map(r => {
     const cls = r.status === 'error' ? 's-error' : r.status === 'warning' ? 's-warn' : r.status === 'nothing_new' ? 's-wait' : 's-ok';
     return `<li><button type="button" data-run="${esc(r.id)}" aria-current="${r.id === S.runId}"><span class="dot ${cls}"></span><span class="t">${esc(runWhen(r))}</span><span class="s">${esc(r.summary || r.title || STATUS_LABEL[r.status] || '')}</span></button></li>`;
   }).join('') : `<li class="empty">${esc(t.note || 'No runs reported yet.')}</li>`;
-  const run = runs.find(r => r.id === S.runId);
+  let run = runs.find(r => r.id === S.runId);
+  if (run?.odUri && !run.body) { loadOdBody(run.odUri); const b = S.odBody[run.odUri]; run = {...run, body: b === '__error__' ? 'The saved report could not be read from OneDrive.' : b || 'Loading the report from OneDrive.'}; }
   $('#tr-title').textContent = run ? (run.title || t.name) : '';
   if (run) {
     const s = Date.parse(run.startedAt), f = Date.parse(run.finishedAt);
@@ -1949,7 +1954,6 @@ async function loadOneDrive(manual){
       S.src[key] = {...(S.src[key] || {}), err: e?.code === 'parse' ? 'the file could not be parsed' : mcpErrText(e)};
     }
   }
-  try { const g = JSON.parse(await readOd('logs/garmin_sync_status.json')); if (g && typeof g === 'object' && g.finishedAt) S.garminStatus = g; } catch {}
   odBusy = false;
   for (const b of document.querySelectorAll('#g-refresh,#p-refresh,#vt-refresh')) { b.disabled = false; b.textContent = 'Refresh'; }
   S.loaded.garmin = true; S.loaded.plan = true;
@@ -2321,7 +2325,9 @@ function route(){
   let v = 'overview', tab = null, id = null;
   if (h === 'health' || h === 'fitness' || h === 'finance' || h === 'japanese') v = h;
   else if (TAB_TASK[h]) { v = 'task'; tab = h; id = TAB_TASK[h]; }
-  else if (h.startsWith('task-')) { v = 'task'; id = h.slice(5); tab = Object.keys(TAB_TASK).find(k => TAB_TASK[k] === id) || null; }
+  else if (h === 'news' || h.startsWith('news-')) { v = 'task'; tab = 'news'; id = h.startsWith('news-') ? h.slice(5) : (newsIds().includes(S.newsLast) ? S.newsLast : newsDefault()); }
+  else if (h.startsWith('task-')) { v = 'task'; id = h.slice(5); tab = Object.keys(TAB_TASK).find(k => TAB_TASK[k] === id) || (newsIds().includes(id) ? 'news' : null); }
+  S.newsTab = tab === 'news'; if (S.newsTab) S.newsLast = id;
   if (id) { if (id !== S.taskId) { S.taskId = id; S.runId = null; } loadTaskHistory(S.taskId); }
   S.view = v;
   for (const s of document.querySelectorAll('.view')) s.hidden = s.id !== 'v-' + v;
@@ -2352,6 +2358,41 @@ function renderAll(){ renderStrip(); renderTasks(); renderStats(); renderTodayPl
 /* Shows what needs attention: failed or missed tasks, unread reports from the inbox and social tasks,
    and any run record that carries an "attention" list. Read state is shared through db config/seen. */
 const TAB_TASK = {inbox: 'daily-inbox-check', social: 'weekly-social-events-report'};
+/* News tab: reports that all look the same. A task doc with news: true joins the list; "arch" is the OneDrive folder with its saved reports. */
+const NEWS = {
+  'market-open-report': {dir: 'Market', re: /^(\d{4}-\d{2}-\d{2})-open\.md$/},
+  'daily-market-report': {dir: 'Market', re: /^(\d{4}-\d{2}-\d{2})-(?:close|daily)\.md$/},
+  'weekly-market-report': {dir: 'Market', re: /^(\d{4}-\d{2}-\d{2})-weekly\.md$/},
+  'ai-news-report': {dir: 'AI news', re: /^(\d{4}-\d{2}-\d{2})\.md$/}
+};
+const newsIds = () => { const ids = Object.keys(NEWS); for (const t of S.tasks) if (t.news && !ids.includes(t.id)) ids.push(t.id); return ids; };
+const newsDefault = () => { let best = null, at = '';
+  for (const id of newsIds()) { const r = runsFor(id)[0]; if (r && String(r.startedAt) > at) { at = String(r.startedAt); best = id; } }
+  return best || newsIds()[0]; };
+S.newsArch = {}; S.odBody = {}; S.newsDir = {};
+async function loadNewsArchive(id){
+  const cfg = NEWS[id]; if (!cfg || !S.mcp || S.newsArch[id] !== undefined) return;
+  S.newsArch[id] = null;
+  try {
+    const txt = await (S.newsDir[cfg.dir] = S.newsDir[cfg.dir] || readUri('file:///17DCB4DD624545F0/Claude Reports/' + cfg.dir));
+    const out = [];
+    for (const m of txt.matchAll(/([^\s()]+\.md) \(file, \d+ bytes\) (file:\/\/\/[^\s]+?)(?=\d{4}-\d{2}-\d{2}[-.]|\s|$)/g)) { const d = cfg.re.exec(m[1]); if (d) out.push({name: m[1], date: d[1], uri: m[2]}); }
+    S.newsArch[id] = out;
+  } catch { S.newsArch[id] = []; }
+  if (S.view === 'task' && S.newsTab) { if (S.taskId === id) renderTaskDetail(); else renderNewsSel(); }
+}
+async function loadOdBody(uri){
+  if (S.odBody[uri] !== undefined) return; S.odBody[uri] = null;
+  try { S.odBody[uri] = await readUri(uri); } catch (e) { S.odBody[uri] = '__error__'; }
+  if (S.view === 'task') renderTaskDetail();
+}
+function renderNewsSel(){
+  const el = $('#news-sel'); el.hidden = !S.newsTab; if (!S.newsTab) return;
+  el.innerHTML = newsIds().map(id => { const t = S.tasks.find(x => x.id === id); if (!t) return ''; const st = taskState(t), r = st.runs[0]; loadNewsArchive(id);
+    const a = (S.newsArch[id] || [])[0] ? [...S.newsArch[id]].sort((x, y) => y.date.localeCompare(x.date))[0] : null;
+    const last = r ? runWhen(r) : a ? fmtDay(dayMs(a.date), {weekday: 'short', day: 'numeric', month: 'short'}) : 'No reports yet';
+    return `<a href="#news-${esc(id)}"${id === S.taskId ? ' aria-current="page"' : ''}><span class="dot s-${esc(st.s)}" aria-hidden="true"></span><b>${esc(t.name)}</b><small>${esc(last)}</small></a>`; }).join('');
+}
 const ATTN_TASKS = new Set(Object.values(TAB_TASK));
 const taskHref = id => { const tab = Object.keys(TAB_TASK).find(k => TAB_TASK[k] === id); return '#' + (tab || 'task-' + id); };
 function markSeen(upd){
