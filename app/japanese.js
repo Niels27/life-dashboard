@@ -14,15 +14,33 @@ const J = {db: null, rerender: () => {}, lessons: null, prog: {passPct: 70, days
   mode: 'today', lock: false, quiz: null, charSel: null, mnEdit: null, today: {draw: null, quiz: null}, msg: ''};
 
 /* ---------- speech ---------- */
-let jaVoice = null;
-function say(t){
-  if (!('speechSynthesis' in window)) return false;
-  const u = new SpeechSynthesisUtterance(t); u.lang = 'ja-JP'; u.rate = .8;
-  jaVoice = jaVoice || speechSynthesis.getVoices().find(v => /^ja/i.test(v.lang));
-  if (jaVoice) u.voice = jaVoice;
-  speechSynthesis.cancel(); speechSynthesis.speak(u); return true;
+/* Browser text-to-speech only: the voice is whatever Japanese voice the device has. We prefer a female one and raise the pitch. */
+const FEMALE = /nanami|haruka|ayumi|kyoko|sayaka|mizuki|ichika|female|google|o-ren|hikari|shiori|mei\b/i;
+let curUtter = null;
+const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
+function jaVoices(){ return synth ? synth.getVoices().filter(v => /^ja([-_]|$)/i.test(v.lang)) : []; }
+function pickVoice(){ const v = jaVoices(); return v.find(x => FEMALE.test(x.name)) || v[0] || null; }
+function setPlaying(text, on){
+  for (const b of document.querySelectorAll('[data-ja=say]')) if (b.dataset.t === text) b.classList.toggle('ja-playing', on);
 }
-if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { jaVoice = null; };
+function note(t){ J.voiceNote = t; const n = $('#ja-note'); if (n) n.textContent = t || ''; }
+function say(t){
+  if (!synth) { note('This browser has no speech output.'); return false; }
+  const v = pickVoice();
+  if (!v) note('No Japanese voice found on this device, so the browser may stay silent or read it badly. On Windows install the Japanese language pack (Settings > Time & language > Speech); Edge also offers the natural voice "Nanami".'); else note('');
+  synth.cancel(); if (curUtter) setPlaying(curUtter.text, false);
+  const u = new SpeechSynthesisUtterance(t); u.lang = 'ja-JP'; u.rate = .85; u.pitch = 1.5; u.volume = 1;
+  if (v) u.voice = v;
+  u.onstart = () => setPlaying(t, true);
+  const stop = () => setPlaying(t, false);
+  u.onend = stop;
+  u.onerror = e => { stop(); if (e.error && e.error !== 'canceled' && e.error !== 'interrupted') note('Speech failed: ' + e.error); };
+  curUtter = u; setPlaying(t, true);
+  setTimeout(() => { synth.speak(u); if (synth.paused) synth.resume(); }, 60);
+  setTimeout(() => { if (curUtter === u && !synth.speaking) setPlaying(t, false); }, 1500);
+  return true;
+}
+if (synth) { synth.getVoices(); synth.onvoiceschanged = () => {}; }
 
 /* ---------- data ---------- */
 const lessons = () => (J.lessons && J.lessons.length ? J.lessons : SEED).slice().sort((a, b) => a.day - b.day);
@@ -83,20 +101,21 @@ const SNAP = 15;
 const quality = d => Math.min(1, Math.max(.1, 1 - (d - 4) / 14));
 
 function drawer(host, k, onScore){
+  J.free = false;
   const refs = refPts(k), SZ = 320;
   host.innerHTML = `<canvas width="${SZ}" height="${SZ}" aria-label="Drawing area for ${esc(k.c)}" style="width:${SZ}px;max-width:100%;aspect-ratio:1;touch-action:none;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:crosshair"></canvas>
-  <div class="ja-row"><button class="btn" data-a="undo" type="button">Undo</button><button class="btn" data-a="clear" type="button">Clear</button><button class="btn" data-a="anim" type="button">Show strokes</button><label class="ja-chk"><input type="checkbox" data-a="ghost" checked> Guide</label></div>
+  <div class="ja-row"><button class="btn" data-a="clear" type="button">Clear</button><button class="btn" data-a="free" type="button">Free draw</button><label class="ja-chk"><input type="checkbox" data-a="ghost" checked> Guide</label></div>
   <div class="ja-res" aria-live="polite"></div>`;
   const cv = host.querySelector('canvas'), ctx = cv.getContext('2d'), res = host.querySelector('.ja-res');
   const sc = SZ / 109, css = n => getComputedStyle(cv).getPropertyValue(n);
-  const st = {strokes: [], cur: null, misses: 0, ghost: true, anim: null, flash: null, snap: null, done: false};
+  const st = {strokes: [], cur: null, misses: 0, ghost: true, anim: null, flash: null, snap: null, done: false, t0: performance.now()};
   const pt = e => { const r = cv.getBoundingClientRect(); return {x: (e.clientX - r.left) / r.width * 109, y: (e.clientY - r.top) / r.height * 109}; };
   const line = (pts, w, col) => { if (pts.length < 2) return; ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p.x * sc, p.y * sc) : ctx.moveTo(p.x * sc, p.y * sc)); ctx.lineWidth = w; ctx.strokeStyle = col; ctx.lineCap = ctx.lineJoin = 'round'; ctx.stroke(); };
   function paint(){
     ctx.clearRect(0, 0, SZ, SZ);
     ctx.lineWidth = 1; ctx.strokeStyle = css('--line'); ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(SZ/2, 0); ctx.lineTo(SZ/2, SZ); ctx.moveTo(0, SZ/2); ctx.lineTo(SZ, SZ/2); ctx.stroke(); ctx.setLineDash([]);
     if (st.ghost) refs.forEach(r => line(r, 12, css('--line')));
-    if (st.anim) st.anim.shown.forEach(r => line(r, 7, css('--mute')));
+    if (st.anim) st.anim.forEach(r => line(r, 7, css('--mute')));
     st.strokes.forEach(s => line(s.pts, 7, s.q > .6 ? css('--ink') : css('--amber')));
     if (st.snap) line(st.snap.pts, 7, css('--blue'));
     if (st.cur) line(st.cur, 6, css('--blue'));
@@ -111,7 +130,7 @@ function drawer(host, k, onScore){
       : `<b class="${ok ? 'ja-ok' : 'ja-bad'}">${score}% accuracy</b> ${ok ? 'Passed.' : `Below ${pass()}%. Clear and try again.`}`;
     if (got === tot && !st.done) { st.done = true; onScore(score, ok); }
   }
-  cv.addEventListener('pointerdown', e => { if (st.snap) return; cv.setPointerCapture(e.pointerId); st.cur = [pt(e)]; st.anim = null; J.lock = true; paint(); });
+  cv.addEventListener('pointerdown', e => { if (st.snap) return; cv.setPointerCapture(e.pointerId); st.cur = [pt(e)]; st.anim = null; st.t0 = performance.now(); J.lock = true; paint(); });
   cv.addEventListener('pointermove', e => { if (!st.cur) return; st.cur.push(pt(e)); paint(); });
   const end = () => {
     if (!st.cur) return; const raw = st.cur; st.cur = null;
@@ -138,22 +157,35 @@ function drawer(host, k, onScore){
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   host.addEventListener('click', e => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a || st.snap) return;
-    if (a === 'undo') { st.strokes.pop(); st.done = false; st.msg = ''; paint(); result(); }
-    else if (a === 'clear') { st.strokes = []; st.misses = 0; st.done = false; st.msg = ''; st.anim = null; paint(); res.innerHTML = ''; J.lock = false; }
+    if (a === 'clear') { st.strokes = []; st.misses = 0; st.done = false; st.msg = ''; st.t0 = performance.now(); paint(); res.innerHTML = ''; J.lock = false; }
     else if (a === 'ghost') { st.ghost = e.target.checked; paint(); }
-    else if (a === 'anim') {
-      st.strokes = []; st.misses = 0; st.done = false; st.anim = {shown: []}; res.innerHTML = '<span class="muted">Watch the stroke order, then draw it yourself.</span>';
-      let i = 0, t0 = performance.now();
-      const step = now => {
-        if (!st.anim) return;
-        const f = Math.min(1, (now - t0) / 650), n = Math.max(2, Math.round(f * SAMPLES));
-        st.anim.shown = [...refs.slice(0, i), refs[i].slice(0, n)]; paint();
-        if (f < 1) requestAnimationFrame(step); else if (++i < refs.length) { t0 = performance.now() + 150; requestAnimationFrame(step); }
-      };
-      requestAnimationFrame(step);
-    }
+    else if (a === 'free') { st.dead = true; freeDraw(host, () => drawer(host, k, onScore)); }
   });
+  /* idle loop: show the stroke order animation whenever nothing has been drawn yet */
+  const per = 700, gap = 1400;
+  const loop = now => {
+    if (st.dead || !cv.isConnected) return;
+    if (!st.strokes.length && !st.cur && !st.snap && !st.flash) {
+      const total = refs.length * per + gap, t = (now - st.t0) % total, shown = [];
+      for (let i = 0; i < refs.length; i++) { const f = Math.min(1, Math.max(0, (t - i * per) / per)); if (f > 0) shown.push(refs[i].slice(0, Math.max(2, Math.round(f * SAMPLES)))); }
+      st.anim = shown; paint();
+    } else if (st.anim) { st.anim = null; paint(); }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
   paint();
+}
+
+function freeDraw(host, back){
+  const W = 560, H = 320; J.lock = true;
+  host.innerHTML = `<canvas width="${W}" height="${H}" aria-label="Free drawing area" style="width:${W}px;max-width:100%;aspect-ratio:${W}/${H};touch-action:none;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:crosshair"></canvas><div class="ja-row"><button class="btn" data-a="fclear" type="button">Clear</button><button class="btn primary" data-a="fback" type="button">Back to practice</button></div><p class="muted small">Free draw: write anything, nothing is scored.</p>`;
+  const cv = host.querySelector('canvas'), ctx = cv.getContext('2d'); let cur = null;
+  ctx.lineWidth = 6; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = getComputedStyle(cv).getPropertyValue('--ink') || '#000';
+  const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; };
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); cur = pt(e); ctx.beginPath(); ctx.moveTo(...cur); ctx.lineTo(cur[0] + .1, cur[1]); ctx.stroke(); });
+  cv.addEventListener('pointermove', e => { if (!cur) return; const p = pt(e); ctx.beginPath(); ctx.moveTo(...cur); ctx.lineTo(...p); ctx.stroke(); cur = p; });
+  const up = () => { cur = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  host.addEventListener('click', e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'fclear') ctx.clearRect(0, 0, W, H); else if (a === 'fback') { J.lock = false; back(); } });
 }
 
 /* ---------- quizzes ---------- */
@@ -165,72 +197,116 @@ function wordQ(w, dir){
   const pool = allWords();
   if (dir === 'en') { // Japanese word -> meaning
     const ch = shuffle([w.en, ...distract(w, pool, x => x.en)]);
-    return {t: 'mc', prompt: 'What does this mean?', big: w.jp, sub: w.r, say: w.jp, choices: ch, ans: ch.indexOf(w.en)};
+    return {t: 'mc', key: 'w:' + w.jp, prompt: 'What does this mean?', big: w.jp, sub: w.r, say: w.jp, choices: ch, ans: ch.indexOf(w.en)};
   }
   if (dir === 'listen') {
     const ch = shuffle([w.en, ...distract(w, pool, x => x.en)]);
-    return {t: 'mc', prompt: 'Listen. What does it mean?', big: '?', say: w.jp, auto: true, choices: ch, ans: ch.indexOf(w.en)};
+    return {t: 'mc', key: 'w:' + w.jp, prompt: 'Listen. What does it mean?', big: '?', say: w.jp, auto: true, choices: ch, ans: ch.indexOf(w.en)};
   }
   const fmt = x => `${x.jp} (${x.r})`, ch = shuffle([fmt(w), ...shuffle(pool.filter(x => x.en !== w.en)).slice(0, 3).map(fmt)]);
-  return {t: 'mc', prompt: 'How do you say this in Japanese?', big: w.en, choices: ch, ans: ch.indexOf(fmt(w))};
+  return {t: 'mc', key: 'w:' + w.jp, prompt: 'How do you say this in Japanese?', big: w.en, choices: ch, ans: ch.indexOf(fmt(w))};
 }
 function sentQ(s){
-  if (Array.isArray(s.tokens) && s.tokens.length > 1) return {t: 'order', prompt: 'Put the words in order', big: s.en, tokens: shuffle(s.tokens), answer: s.tokens, say: s.jp, reveal: `${s.jp} (${s.r})`};
+  if (Array.isArray(s.tokens) && s.tokens.length > 1) return {t: 'order', key: 's:' + s.jp, prompt: 'Put the words in order', big: s.en, tokens: shuffle(s.tokens), answer: s.tokens, say: s.jp};
   const pool = lessons().flatMap(l => l.sentences || []), ch = shuffle([s.en, ...shuffle(pool.filter(x => x.en !== s.en)).slice(0, 3).map(x => x.en)]);
-  return {t: 'mc', prompt: 'What does this sentence mean?', big: s.jp, sub: s.r, say: s.jp, choices: ch, ans: ch.indexOf(s.en)};
+  return {t: 'mc', key: 's:' + s.jp, prompt: 'What does this sentence mean?', big: s.jp, sub: s.r, say: s.jp, choices: ch, ans: ch.indexOf(s.en)};
 }
 const kanaQ = ls => ({t: 'match', prompt: 'Match each character to its sound', pairs: ls.map(l => [l.kana, rom(l.kana)])});
 const pick = (a, n) => shuffle(a).slice(0, n);
+const errKey = k => (J.prog.errors || {})[k] || 0;
+function wpick(items, n, key){
+  const pool = items.map(x => ({x, w: 1 + 2 * errKey(key(x))})), out = [];
+  while (out.length < n && pool.length) {
+    let r = Math.random() * pool.reduce((a, p) => a + p.w, 0), i = 0;
+    for (; i < pool.length - 1; i++) { r -= pool[i].w; if (r <= 0) break; }
+    out.push(pool.splice(i, 1)[0].x);
+  }
+  return out;
+}
+function noteErr(key){ if (!key) return; J.prog.errors = J.prog.errors || {}; J.prog.errors[key] = (J.prog.errors[key] || 0) + 1; saveProg(); }
+function kanaMcQ(c, ls){
+  const ch = shuffle([rom(c), ...shuffle(ls.map(l => rom(l.kana)).filter(r => r !== rom(c))).slice(0, 3)]);
+  return {t: 'mc', key: 'k:' + c, prompt: 'Which sound is this character?', big: c, say: c, choices: ch, ans: ch.indexOf(rom(c))};
+}
 function dailyQuiz(l){
   const prev = lessons().filter(x => x.day < l.day);
   const qs = [];
   (l.words || []).forEach(w => qs.push(wordQ(w, 'en')));
   if (l.words?.length) { qs.push(wordQ(pick(l.words, 1)[0], 'jp')); qs.push(wordQ(pick(l.words, 1)[0], 'listen')); }
   (l.sentences || []).forEach(s => qs.push(sentQ(s)));
-  pick(prev.flatMap(x => x.words || []), 2).forEach(w => qs.push(wordQ(w, Math.random() < .5 ? 'en' : 'jp')));
+  wpick(prev.flatMap(x => x.words || []), 2, w => 'w:' + w.jp).forEach(w => qs.push(wordQ(w, Math.random() < .5 ? 'en' : 'jp')));
   return qs;
 }
-function blockQuiz(ls, wordsPer, sentTotal){
-  const qs = [];
+/* Weekly and big quizzes: normal coverage plus extra questions on items that were answered wrong before (error counts in prog.errors). */
+function blockQuiz(ls, wordsPer, sentTotal, extra){
+  const qs = [], dir = () => ['en', 'jp', 'listen'][Math.floor(Math.random() * 3)];
   for (let i = 0; i < ls.length; i += 7) qs.push(kanaQ(ls.slice(i, i + 7)));
-  ls.forEach(l => pick(l.words || [], wordsPer).forEach(w => qs.push(wordQ(w, ['en', 'jp', 'listen'][Math.floor(Math.random() * 3)]))));
-  pick(ls.flatMap(l => l.sentences || []), sentTotal).forEach(s => qs.push(sentQ(s)));
+  ls.forEach(l => wpick(l.words || [], wordsPer, w => 'w:' + w.jp).forEach(w => qs.push(wordQ(w, dir()))));
+  wpick(ls.flatMap(l => l.sentences || []), sentTotal, s => 's:' + s.jp).forEach(s => qs.push(sentQ(s)));
+  wpick(ls.flatMap(l => l.words || []).filter(w => errKey('w:' + w.jp)), extra, w => 'w:' + w.jp).forEach(w => qs.push(wordQ(w, dir())));
+  wpick(ls.map(l => l.kana).filter(c => errKey('k:' + c)), extra, c => 'k:' + c).forEach(c => qs.push(kanaMcQ(c, ls)));
   return qs;
 }
-function startQuiz(kind, qs, meta){ J.quiz = {kind, qs, i: 0, pts: 0, total: qs.reduce((s, q) => s + (q.t === 'match' ? q.pairs.length : 1), 0), meta, phase: 'ask', placed: [], pend: null, mist: 0, solved: new Set(), lastOk: null}; J.lock = true; J.rerender(); }
+function startQuiz(kind, qs, meta){
+  J.saved = null;
+  J.quiz = {kind, qs, i: 0, pts: 0, total: qs.reduce((a, q) => a + (q.t === 'match' ? q.pairs.length : 1), 0), meta, phase: 'ask', placed: [], used: [], pend: null, mist: 0, solved: new Set(), badC: new Set(), bad: new Set(), tried: false, queued: false};
+  J.lock = true; J.rerender();
+}
+function requeue(q){
+  const Q = J.quiz, c = {...q, retry: true};
+  if (c.t === 'mc') { const txt = q.choices[q.ans]; c.choices = shuffle(q.choices); c.ans = c.choices.indexOf(txt); }
+  if (c.t === 'order') c.tokens = shuffle(q.answer);
+  Q.qs.splice(Math.min(Q.qs.length, Q.i + 4 + Math.floor(Math.random() * 3)), 0, c);
+}
+function nextQ(Q){ Q.i++; Q.phase = 'ask'; Q.placed = []; Q.used = []; Q.pend = null; Q.rightOrder = null; Q.bad = new Set(); Q.tried = false; Q.queued = false; Q.solved = new Set(); Q.badC = new Set(); Q.mist = 0; }
 function quizHtml(){
   const Q = J.quiz;
   if (Q.i >= Q.qs.length) {
     const pct = Math.round(Q.pts / Q.total * 100);
-    return `<div class="card ja-q"><h3>${esc(Q.meta.title)} finished</h3><p class="ja-big">${pct}%</p><p>${Q.pts} of ${Q.total} correct.${Q.kind === 'daily' ? (pct >= pass() ? ' Daily quiz passed.' : ` You need ${pass()}% to pass. Try again.`) : ''}</p><button class="btn primary" data-ja="quiz-done" type="button">Continue</button></div>`;
+    return `<div class="card ja-q"><h3>${esc(Q.meta.title)} finished</h3><p class="ja-big">${pct}%</p><p>${Q.pts} of ${Q.total} right on the first try.${Q.kind === 'daily' ? (pct >= pass() ? ' Daily quiz passed.' : ` You need ${pass()}% to pass. Try again.`) : ''}</p><button class="btn primary" data-ja="quiz-done" type="button">Continue</button></div>`;
   }
-  const q = Q.qs[Q.i], head = `<div class="ja-qh"><span>${esc(Q.meta.title)}</span><span>${Q.i + 1} / ${Q.qs.length}</span></div>`;
-  const fb = Q.phase === 'fb' ? `<div class="ja-fb ${Q.lastOk ? 'ja-ok' : 'ja-bad'}">${Q.lastOk ? 'Correct.' : 'Not quite.'} ${esc(q.reveal ? 'Answer: ' + q.reveal : q.t === 'mc' ? 'Answer: ' + q.choices[q.ans] : '')}</div><button class="btn primary" data-ja="next" type="button">Next</button>` : '';
-  const snd = q.say ? `<button class="btn" data-ja="say" data-t="${esc(q.say)}" type="button" aria-label="Play sound">Play sound</button>` : '';
-  if (q.t === 'mc') return `<div class="card ja-q">${head}<p class="muted">${esc(q.prompt)}</p><div class="ja-bigw">${esc(q.big)}</div>${q.sub ? `<p class="muted">${esc(q.sub)}</p>` : ''}${snd}<div class="ja-ch">${q.choices.map((c, i) => `<button class="btn ${Q.phase === 'fb' ? (i === q.ans ? 'ja-right' : i === Q.pend ? 'ja-wrong' : '') : ''}" data-ja="pick" data-i="${i}" ${Q.phase === 'fb' ? 'disabled' : ''} type="button">${esc(c)}</button>`).join('')}</div>${fb}</div>`;
-  if (q.t === 'order') return `<div class="card ja-q">${head}<p class="muted">${esc(q.prompt)}</p><div class="ja-bigw">${esc(q.big)}</div><div class="ja-built" aria-label="Your answer">${Q.placed.map((t, i) => `<button class="btn" data-ja="unplace" data-i="${i}" ${Q.phase === 'fb' ? 'disabled' : ''} type="button">${esc(t)}</button>`).join('') || '<span class="muted">Tap the words below</span>'}</div><div class="ja-ch">${q.tokens.map((t, i) => Q.placed.some((p, pi) => Q.used?.[pi] === i) ? '' : `<button class="btn" data-ja="place" data-i="${i}" ${Q.phase === 'fb' ? 'disabled' : ''} type="button">${esc(t)}</button>`).join('')}</div>${Q.phase === 'fb' ? snd + fb : `<button class="btn primary" data-ja="check" type="button" ${Q.placed.length === q.tokens.length ? '' : 'disabled'}>Check</button>`}</div>`;
-  // match
+  const q = Q.qs[Q.i], head = `<div class="ja-qh"><span>${esc(Q.meta.title)}${q.retry ? ' (again)' : ''}</span><span>${Q.i + 1} / ${Q.qs.length} <button class="ja-link" data-ja="quiz-exit" type="button">Back to practice</button></span></div>`;
+  const fb = Q.phase === 'fb' ? '<div class="ja-fb ja-ok">Correct.</div><button class="btn primary" data-ja="next" type="button">Next</button>' : Q.tried ? '<div class="ja-fb ja-bad">Wrong. Try again.</div>' : '';
+  const snd = q.say ? `<button class="btn ja-play" data-ja="say" data-t="${esc(q.say)}" type="button" aria-label="Play sound">&#9654; Play sound</button>` : '';
+  if (q.t === 'mc') return `<div class="card ja-q">${head}<p class="muted">${esc(q.prompt)}</p><div class="ja-bigw">${esc(q.big)}</div>${q.sub ? `<p class="muted">${esc(q.sub)}</p>` : ''}${snd}<div class="ja-ch">${q.choices.map((c, i) => `<button class="btn ${Q.phase === 'fb' && i === q.ans ? 'ja-right' : Q.bad.has(i) ? 'ja-wrong' : ''}" data-ja="pick" data-i="${i}" ${Q.phase === 'fb' || Q.bad.has(i) ? 'disabled' : ''} type="button">${esc(c)}</button>`).join('')}</div>${fb}</div>`;
+  if (q.t === 'order') return `<div class="card ja-q">${head}<p class="muted">${esc(q.prompt)}</p><div class="ja-bigw">${esc(q.big)}</div><div class="ja-built" aria-label="Your answer">${Q.placed.map((t, i) => `<button class="btn" data-ja="unplace" data-i="${i}" ${Q.phase === 'fb' ? 'disabled' : ''} type="button">${esc(t)}</button>`).join('') || '<span class="muted">Tap the words below</span>'}</div><div class="ja-ch">${q.tokens.map((t, i) => Q.used.includes(i) ? '' : `<button class="btn" data-ja="place" data-i="${i}" ${Q.phase === 'fb' ? 'disabled' : ''} type="button">${esc(t)}</button>`).join('')}</div>${fb}${Q.phase === 'fb' ? snd : `<button class="btn primary" data-ja="check" type="button" ${Q.placed.length === q.tokens.length ? '' : 'disabled'}>Check</button>`}</div>`;
   const left = q.pairs.map(p => p[0]), right = Q.rightOrder || (Q.rightOrder = shuffle(q.pairs.map(p => p[1])));
-  return `<div class="card ja-q">${head}<p class="muted">${esc(q.prompt)}. Tap a character, then its sound.</p><div class="ja-match"><div>${left.map(c => `<button class="btn ja-k ${Q.solved.has(c) ? 'ja-right' : Q.pend === c ? 'ja-sel' : ''}" data-ja="ml" data-c="${esc(c)}" ${Q.solved.has(c) ? 'disabled' : ''} type="button">${esc(c)}</button>`).join('')}</div><div>${right.map(r => `<button class="btn ${[...Q.solved].some(c => rom(c) === r) ? 'ja-right' : ''}" data-ja="mr" data-r="${esc(r)}" ${[...Q.solved].some(c => rom(c) === r) ? 'disabled' : ''} type="button">${esc(r)}</button>`).join('')}</div></div>${Q.mist ? `<p class="muted small">Mistakes: ${Q.mist}</p>` : ''}</div>`;
+  const solvedR = new Set([...Q.solved].map(rom));
+  return `<div class="card ja-q">${head}<p class="muted">${esc(q.prompt)}. Tap a character, then its sound.</p><div class="ja-match"><div>${left.map(c => `<button class="btn ja-k ${Q.solved.has(c) ? 'ja-right' : Q.pend === c ? 'ja-sel' : ''}" data-ja="ml" data-c="${esc(c)}" ${Q.solved.has(c) ? 'disabled' : ''} type="button">${esc(c)}</button>`).join('')}</div><div>${right.map(r => `<button class="btn ${solvedR.has(r) ? 'ja-right' : ''}" data-ja="mr" data-r="${esc(r)}" ${solvedR.has(r) ? 'disabled' : ''} type="button">${esc(r)}</button>`).join('')}</div></div>${Q.mist ? `<p class="ja-bad small">Wrong match. Keep going.</p>` : ''}</div>`;
 }
 function quizClick(b){
   const Q = J.quiz, a = b.dataset.ja, q = Q.qs[Q.i];
   if (a === 'say') { say(b.dataset.t); return; }
-  if (a === 'pick') { const i = +b.dataset.i; Q.pend = i; Q.lastOk = i === q.ans; if (Q.lastOk) Q.pts++; Q.phase = 'fb'; }
-  else if (a === 'place') { Q.used = Q.used || []; Q.used.push(+b.dataset.i); Q.placed.push(q.tokens[+b.dataset.i]); }
+  if (a === 'quiz-exit') { J.saved = Q; J.quiz = null; J.lock = false; J.mode = Q.kind === 'daily' ? 'today' : Q.kind; J.rerender(); return; }
+  if (a === 'quiz-done') { finishQuiz(); return; }
+  const wrong = () => { Q.tried = true; if (!Q.queued) { Q.queued = true; noteErr(q.key); requeue(q); } };
+  if (a === 'pick') {
+    const i = +b.dataset.i;
+    if (i === q.ans) { if (!q.retry && !Q.tried) Q.pts++; Q.phase = 'fb'; } else { Q.bad.add(i); wrong(); }
+  }
+  else if (a === 'place') { Q.used.push(+b.dataset.i); Q.placed.push(q.tokens[+b.dataset.i]); }
   else if (a === 'unplace') { const i = +b.dataset.i; Q.placed.splice(i, 1); Q.used.splice(i, 1); }
-  else if (a === 'check') { Q.lastOk = Q.placed.join('|') === q.answer.join('|'); if (Q.lastOk) Q.pts++; Q.phase = 'fb'; say(q.say); }
+  else if (a === 'check') {
+    if (Q.placed.join('|') === q.answer.join('|')) { if (!q.retry && !Q.tried) Q.pts++; Q.phase = 'fb'; say(q.say); }
+    else { wrong(); Q.placed = []; Q.used = []; }
+  }
   else if (a === 'ml') { Q.pend = b.dataset.c; }
   else if (a === 'mr') {
     if (!Q.pend) return;
-    if (rom(Q.pend) === b.dataset.r) { Q.solved.add(Q.pend); Q.pts++; } else Q.mist++;
-    Q.pend = null;
-    if (Q.solved.size === q.pairs.length) { Q.i++; Q.solved = new Set(); Q.rightOrder = null; Q.mist = 0; }
+    const c = Q.pend; Q.pend = null;
+    if (rom(c) === b.dataset.r) { Q.solved.add(c); if (!q.retry && !Q.badC.has(c)) Q.pts++; }
+    else { Q.mist++; if (!Q.badC.has(c)) { Q.badC.add(c); noteErr('k:' + c); } }
+    if (Q.solved.size === q.pairs.length) {
+      if (Q.badC.size) {
+        const bad = q.pairs.filter(p => Q.badC.has(p[0])), fill = shuffle(q.pairs.filter(p => !Q.badC.has(p[0]))).slice(0, Math.max(0, 3 - bad.length));
+        Q.qs.splice(Math.min(Q.qs.length, Q.i + 4), 0, {t: 'match', retry: true, prompt: q.prompt, pairs: [...bad, ...fill]});
+      }
+      nextQ(Q);
+    }
   }
-  else if (a === 'next') { Q.i++; Q.phase = 'ask'; Q.placed = []; Q.used = []; Q.pend = null; Q.rightOrder = null; }
-  else if (a === 'quiz-done') { finishQuiz(); return; }
+  else if (a === 'next') nextQ(Q);
   J.rerender(true);
-  const nq = J.quiz.qs[J.quiz.i]; if (nq?.auto && a === 'next') say(nq.say);
+  const nq = J.quiz?.qs[J.quiz.i]; if (nq?.auto && a === 'next') say(nq.say);
 }
 function finishQuiz(){
   const Q = J.quiz, pct = Math.round(Q.pts / Q.total * 100), t = iso();
@@ -251,7 +327,7 @@ function checkDayDone(n){
 }
 
 /* ---------- views ---------- */
-const sndBtn = (t, l = 'Play') => `<button class="btn ja-snd" data-ja="say" data-t="${esc(t)}" type="button" aria-label="${esc(l)} sound: ${esc(t)}">&#9654;</button>`;
+const sndBtn = (t, l = 'Play') => `<button class="btn ja-snd ja-play" data-ja="say" data-t="${esc(t)}" type="button" aria-label="${esc(l)} sound: ${esc(t)}">&#9654;</button>`;
 function mnHtml(c){
   const m = mnemonics(c), base = lessons().find(l => l.kana === c)?.mnemonics || [];
   const e = J.mnEdit && J.mnEdit.c === c ? J.mnEdit : null;
@@ -290,6 +366,7 @@ function statsHtml(){
   <table><thead><tr><th>Day</th><th>Kana</th><th>Drawing</th><th>Quiz</th><th>Completed</th></tr></thead><tbody>${rows}</tbody></table>
   ${(Object.keys(J.prog.weekly || {}).length || Object.keys(J.prog.big || {}).length) ? `<h3>Weekly and big quizzes</h3><table><tbody>${qrow(J.prog.weekly, 'Weekly')}${qrow(J.prog.big, 'Big')}</tbody></table>` : ''}</div>`;
 }
+function resumeHtml(){ const Q = J.saved; return Q ? `<div class="ja-banner"><b>${esc(Q.meta.title)} is paused</b> at question ${Math.min(Q.i + 1, Q.qs.length)} of ${Q.qs.length}. <button class="btn primary" data-ja="resume" type="button">Resume quiz</button></div>` : ''; }
 function tabsHtml(){
   const D = due(), t = [['today', 'Today'], ['weekly', 'Weekly quiz' + (D.weekly ? ' (ready)' : '')], ['big', 'Big quiz' + (D.big ? ' (ready)' : '')], ['chars', 'All characters'], ['stats', 'Progress']];
   return `<div class="ja-tabs" role="tablist">${t.map(([k, l]) => `<button class="btn ${J.mode === k ? 'primary' : ''}" data-ja="go" data-m="${k}" type="button">${esc(l)}</button>`).join('')}</div>`;
@@ -305,7 +382,7 @@ function render(soft){
   if (soft && J.lock && !J.quiz) return;
   if (!J.loaded) { host.innerHTML = '<p class="muted">Loading</p>'; return; }
   if (J.quiz) { host.innerHTML = quizHtml(); return; }
-  host.innerHTML = tabsHtml() + (J.msg ? `<p class="ja-bad">${esc(J.msg)}</p>` : '') + (J.mode === 'today' ? todayHtml() : J.mode === 'weekly' || J.mode === 'big' ? quizTabHtml(J.mode) : J.mode === 'chars' ? charsHtml() : statsHtml());
+  host.innerHTML = tabsHtml() + resumeHtml() + '<p class="muted small" id="ja-note">' + esc(J.voiceNote || '') + '</p>' + (J.msg ? `<p class="ja-bad">${esc(J.msg)}</p>` : '') + (J.mode === 'today' ? todayHtml() : J.mode === 'weekly' || J.mode === 'big' ? quizTabHtml(J.mode) : J.mode === 'chars' ? charsHtml() : statsHtml());
   const dh = $('#ja-draw'); if (dh) {
     const c = J.mode === 'chars' ? J.charSel : lessonByDay(currentLesson().n)?.kana, k = KANA.find(x => x.c === c);
     if (k) drawer(dh, k, (score) => {
@@ -320,13 +397,14 @@ function onClick(e){
   const b = e.target.closest('[data-ja]'); if (!b || !$('#v-japanese').contains(b)) return;
   const a = b.dataset.ja;
   if (J.quiz) { quizClick(b); return; }
-  if (a === 'say') { if (!say(b.dataset.t)) { J.msg = 'This browser has no speech output.'; render(); } }
+  if (a === 'say') say(b.dataset.t);
+  else if (a === 'resume') { J.quiz = J.saved; J.saved = null; J.lock = true; J.rerender(); }
   else if (a === 'go') { J.mode = b.dataset.m; J.msg = ''; J.lock = false; render(); }
   else if (a === 'char') { J.charSel = b.dataset.c; J.lock = false; render(); say(b.dataset.c); }
   else if (a === 'daily') { const n = currentLesson().n, l = lessonByDay(n); J.prog.days[n] = J.prog.days[n] || {}; startQuiz('daily', dailyQuiz(l), {title: 'Daily quiz, day ' + n, n}); }
   else if (a === 'start') {
     const kind = b.dataset.k, k = +b.dataset.n, size = kind === 'weekly' ? 7 : 21, ls = lessons().filter(l => l.day > (k - 1) * size && l.day <= k * size);
-    startQuiz(kind, kind === 'weekly' ? blockQuiz(ls, 2, 5) : blockQuiz(ls, 1, 10), {title: (kind === 'weekly' ? 'Weekly quiz ' : 'Big quiz ') + k, n: k});
+    startQuiz(kind, kind === 'weekly' ? blockQuiz(ls, 2, 5, 4) : blockQuiz(ls, 1, 10, 8), {title: (kind === 'weekly' ? 'Weekly quiz ' : 'Big quiz ') + k, n: k});
   }
   else if (a.startsWith('mn-')) {
     const c = b.dataset.c || J.mnEdit?.c, items = mnemonics(c).items.slice();
@@ -350,7 +428,8 @@ function init(db, rerender){
 document.addEventListener('click', onClick);
 document.addEventListener('input', () => {});
 const css = document.createElement('style');
-css.textContent = `#ja .card{margin-bottom:16px}#ja h2{margin-bottom:10px}.ja-tabs,.ja-row,.ja-ch,.ja-built{display:flex;flex-wrap:wrap;gap:8px;margin-block:12px;align-items:center}
+css.textContent = `.ja-play.ja-playing{background:var(--blue);color:light-dark(#fff,#0f1217);animation:ja-pulse .8s ease-in-out infinite}@keyframes ja-pulse{50%{transform:scale(1.12);box-shadow:0 0 0 6px var(--blue-wash)}}@media(prefers-reduced-motion:reduce){.ja-play.ja-playing{animation:none}}
+#ja .card{margin-bottom:16px}#ja h2{margin-bottom:10px}.ja-tabs,.ja-row,.ja-ch,.ja-built{display:flex;flex-wrap:wrap;gap:8px;margin-block:12px;align-items:center}
 .ja-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:16px}.ja-cols .card{margin:0}
 .ja-char,.ja-bigw{font-size:72px;line-height:1.1;font-family:"Noto Sans JP","Yu Gothic",sans-serif}.ja-bigw{font-size:44px;margin:8px 0}.ja-kana{display:flex;align-items:center;gap:16px;margin-bottom:8px}.ja-kana b{font-size:24px;margin-right:10px}
 .ja-jp{font-size:22px;font-family:"Noto Sans JP","Yu Gothic",sans-serif}.ja-words{list-style:none;padding:0;margin:0 0 14px}.ja-words li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 0;border-bottom:1px solid var(--line)}

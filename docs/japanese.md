@@ -5,7 +5,7 @@ Tab `#japanese` in the dashboard. Code: `app/japanese.js`, reference strokes `ap
 ## Behaviour
 - One lesson per calendar day, in order. Missed days do not skip lessons: the next lesson is the first one not completed.
 - Daily minimum: draw the day's hiragana at or above the pass mark (default 70 percent, editable under Progress) and pass the daily word quiz at the same mark. Then the day counts and the streak grows.
-- Drawing: strokes are matched to the reference strokes (shape, direction, position). A matching stroke snaps onto the reference. Score = mean stroke quality minus 4 points per stray stroke. Stroke order costs 15 percent of that stroke's quality.
+- Drawing: the stroke order animation loops while nothing is drawn (restarts after Clear). "Free draw" gives a 75% wider unscored canvas. Strokes are matched to the reference strokes (shape, direction, position). A matching stroke snaps onto the reference. Score = mean stroke quality minus 4 points per stray stroke. Stroke order costs 15 percent of that stroke's quality.
 - After 7 completed lessons a weekly quiz is due, after 21 a big review quiz (lessons 1 to 21, then 22 to 42, and so on). Due quizzes show a banner on the tab and an item in the bell. After 17:00 the bell also lists an unfinished daily lesson.
 - Weekly quiz: match the 7 characters to their sounds, 2 words per lesson (meaning, translation or listening), 5 sentences. Big quiz: match 3 sets of 7, 1 word per lesson, 10 sentences.
 - Sound: browser speech synthesis (ja-JP). Quality depends on the installed Japanese voice.
@@ -30,3 +30,9 @@ Tab `#japanese` in the dashboard. Code: `app/japanese.js`, reference strokes `ap
 - `tokens` (optional) is the sentence split into words in correct order. With tokens the quiz asks to put the words in order; without, it asks for the meaning. Words and sentences use only what has been taught, beginner level.
 - Every `en` of a word should be unique enough that quiz distractors are not synonyms.
 - Write with `db_write` on artifact `b6f96069-58a7-423a-8e70-a1e26b40e94b`, path `ja_lessons/<day>`.
+
+## Quiz rules
+- A wrong answer only says wrong, never reveals the answer; the question is repeated until right and a copy is re-queued a few questions later, so the quiz grows. Only first-try answers count toward the score.
+- Quizzes can be left with "Back to practice" and resumed from the banner (kept in memory for the open page only).
+- Wrong answers are counted in `ja_state/progress.errors` (`w:<word>`, `s:<sentence>`, `k:<kana>`). Weekly and big quizzes pick items weighted by these counts and add extra questions on items with errors.
+- Speech: browser text-to-speech, prefers a female ja-JP voice with raised pitch. No Japanese voice installed means silence or poor reading; the tab says so.
