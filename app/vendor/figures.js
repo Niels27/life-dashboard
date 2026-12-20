@@ -283,7 +283,84 @@
     }).join("");
   }
 
-  function drawFigure(fig, pose) {
+
+  // ---------- anime girl style (replaces the stick figure when a design is chosen) ----------
+
+  const DESIGNS = {
+    ponytail: { name: "Ponytail", hair: "#3a2a2c", skin: "#f7d6c2", top: "#f3f1f8", shorts: "#3f4b7a", shoe: "#ffffff", acc: "#ef7ea3", cut: "ponytail" },
+    twin:     { name: "Twin tails", hair: "#1f2a44", skin: "#f7d6c2", top: "#8fc3ea", shorts: "#2b3556", shoe: "#ffffff", acc: "#ffd166", cut: "twin" },
+    bob:      { name: "Bob and headband", hair: "#7b4a2d", skin: "#f5d0b9", top: "#d9dde6", shorts: "#2c2f3a", shoe: "#bfe8de", acc: "#58c4a8", cut: "bob" },
+    bun:      { name: "Top bun", hair: "#a2603a", skin: "#f8d9c6", top: "#ffffff", shorts: "#566a9c", shoe: "#ffffff", acc: "#5b6fb5", cut: "bun" },
+    braid:    { name: "Long braid", hair: "#d6a85c", skin: "#f6d3bd", top: "#2f3550", shorts: "#8b93a8", shoe: "#ffffff", acc: "#7fb6e6", cut: "braid" }
+  };
+  let STYLE = "ponytail";
+  const lerp2 = (p, q, k) => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+  const shade = (hex, f) => {
+    const n = parseInt(hex.slice(1), 16);
+    return "#" + [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v * f).toString(16).padStart(2, "0")).join("");
+  };
+  const ln = (p, q, w, c) => `<line x1="${f1(p[0])}" y1="${f1(p[1])}" x2="${f1(q[0])}" y2="${f1(q[1])}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+  const pl = (a, w, c) => `<polyline points="${pts(a)}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+  function girlHead(J, d) {
+    const front = J.view === "front";
+    const ang = angOf(sub(J.head, J.sh));
+    const C = add(J.head, dir(ang), 3.5);
+    const h = d.hair, hs = shade(d.hair, 0.82), sk = d.skin;
+    let back = "", extra = "", face = "", bangs = "";
+    const eyeX = front ? [-3.4, 3.4] : [3.9];
+    switch (d.cut) {
+      case "ponytail":
+        back = `<path d="M-6 -6C-14 -9-20 -4-21 5-18 2-14 0.5-9 1Z" fill="${hs}"/><circle cx="-7.6" cy="-5.6" r="2.3" fill="${d.acc}"/>`;
+        break;
+      case "twin":
+        back = `<path d="M-6 -5C-13 -4-17 3-16 12-13 7-10 3-7 0Z" fill="${hs}"/><path d="M-4 3C-10 5-13 11-12 18-9 13-7 9-4 6Z" fill="${h}"/><circle cx="-6.4" cy="-4.6" r="2" fill="${d.acc}"/><circle cx="-4.2" cy="3.6" r="2" fill="${d.acc}"/>`;
+        if (front) back = `<path d="M-8 -3C-15 0-17 8-15 17-12 11-10 6-8 3Z" fill="${h}"/><path d="M8 -3C15 0 17 8 15 17 12 11 10 6 8 3Z" fill="${h}"/><circle cx="-8.2" cy="-2.4" r="2" fill="${d.acc}"/><circle cx="8.2" cy="-2.4" r="2" fill="${d.acc}"/>`;
+        break;
+      case "bob":
+        back = `<path d="M-10 0C-11.5 -12 11 -12 9.6 -2C9 4 6 9.6 -1 9.8C-7 9.8 -10 6 -10 0Z" fill="${hs}"/>`;
+        break;
+      case "bun":
+        back = `<circle cx="${front ? 0 : -3}" cy="-11" r="4.8" fill="${hs}"/><rect x="${front ? -3 : -6}" y="-8.6" width="6" height="2" rx="1" fill="${d.acc}"/>`;
+        break;
+      case "braid":
+        back = `<path d="M-7 -4C-16 -2-22 7-24 19-21 20-18 20-16 19-15 11-12 5-8 3Z" fill="${hs}"/><path d="M-22 12L-17 14M-21 16L-16 18" stroke="${h}" stroke-width="1.2"/><circle cx="-20.4" cy="19.6" r="2.3" fill="${d.acc}"/>`;
+        break;
+    }
+    face = `<circle cx="${front ? 0 : 0.8}" cy="0.8" r="8" fill="${sk}"/>`;
+    bangs = front
+      ? `<path d="M-9.4 0C-10.4 -11 10.4 -11 9.4 0 7.6 -4.4 3.6 -6 0 -3.4-3.6 -6-7.6 -4.4-9.4 0Z" fill="${h}"/>`
+      : `<path d="M-9.4 -1C-10 -11 3.5 -12.5 9 -5.2L7.3 -3.4C5.4 -6.2 2.4 -7.2 0.6 -4.6-1 -6.8-4.4 -6.3-6 -3.6-7 -5-8.4 -4-9.4 -1Z" fill="${h}"/>`;
+    if (d.cut === "bob") bangs += `<path d="M-9.6 -3.4C-5 -9.6 5 -10.6 9.6 -4" fill="none" stroke="${d.acc}" stroke-width="2.4" stroke-linecap="round"/>`;
+    const eye = (x) => `<ellipse cx="${x}" cy="0.8" rx="1.5" ry="2.4" fill="#2a2433"/><circle cx="${x + 0.5}" cy="-0.1" r="0.7" fill="#fff"/>`;
+    const blush = (x) => `<ellipse cx="${x + (x < 0 ? -0.6 : 0.8)}" cy="4.4" rx="2" ry="1.1" fill="#f08aa0" opacity=".55"/>`;
+    const feat = eyeX.map((x) => eye(x) + blush(x)).join("");
+    return ln(J.sh, C, 3.8, sk) + `<g transform="translate(${f1(C[0])} ${f1(C[1])}) rotate(${f1(ang)}) scale(1.28)">${back}${face}${feat}${bangs}${extra}</g>`;
+  }
+
+  function drawGirlBody(J, fig, d) {
+    const front = J.view === "front";
+    const farSk = shade(d.skin, 0.9), farSh = shade(d.shorts, 0.84), farShoe = shade(d.shoe, 0.86), farTop = shade(d.top, 0.88);
+    const leg = (P, toe, far) => {
+      const [h, kn, an] = P;
+      return pl(P, 6.4, far ? farSk : d.skin) + ln(h, lerp2(h, kn, 0.6), 9.4, far ? farSh : d.shorts) + ln(an, toe, 6, far ? farShoe : d.shoe);
+    };
+    const arm = (P, far) => pl(P, 4.8, far ? farSk : d.skin) + ln(P[0], lerp2(P[0], P[1], 0.22), 6.4, far ? farTop : d.top) + `<circle cx="${f1(P[2][0])}" cy="${f1(P[2][1])}" r="2.8" fill="${far ? farSk : d.skin}"/>`;
+    let s = leg(J.leg2, J.toe2, true) + arm(J.arm2, true);
+    if (front) {
+      const wl = lerp2(J.hipL, J.shL, 0.3), wr = lerp2(J.hipR, J.shR, 0.3);
+      s += `<polygon points="${pts([J.shL, J.shR, J.hipR, J.hipL])}" fill="${d.top}" stroke="${d.top}" stroke-width="3" stroke-linejoin="round"/>`;
+      s += `<polygon points="${pts([wl, wr, J.hipR, J.hipL])}" fill="${d.shorts}" stroke="${d.shorts}" stroke-width="3" stroke-linejoin="round"/>`;
+    } else {
+      s += ln(J.hip, J.sh, 10.6, d.top) + ln(J.hip, lerp2(J.hip, J.sh, 0.3), 11, d.shorts);
+    }
+    s += girlHead(J, d);
+    s += leg(J.leg, J.toe, false) + arm(J.arm, false);
+    return s;
+  }
+
+  function drawFigure(fig, pose, style) {
+    const st = style || STYLE;
     const J = solve(fig, pose);
     let s = "";
     if (!fig.noFloor) s += line([0, GROUND], [200, GROUND], "fp fp-floor");
@@ -296,6 +373,9 @@
       const end = [h[0], h[1] + pose.rope];
       s += line(h, end, "fc") + `<rect x="${f1(end[0] - 5)}" y="${f1(end[1])}" width="10" height="6" rx="1" class="fo-fill"/>`;
     }
+    if (st !== "stick" && DESIGNS[st]) {
+      s += drawGirlBody(J, fig, DESIGNS[st]);
+    } else {
     const far = fig.view === "front" ? "fb" : "fb fb-far";
     s += `<polyline points="${pts([...J.leg2, J.toe2])}" class="${far}"/>`;
     s += `<polyline points="${pts(J.arm2)}" class="${far}"/>`;
@@ -308,6 +388,7 @@
     s += `<polyline points="${pts([...J.leg, J.toe])}" class="fb"/>`;
     s += `<polyline points="${pts(J.arm)}" class="fb"/>`;
     if (pose.wrist !== undefined) s += line(J.arm[2], add(J.arm[2], dir(pose.wrist), L.handSeg), "fb fb-hand");
+    }
     (fig.objects || []).forEach((o) => { s += drawObject(o, J, pose); });
     return `<g transform="translate(0 ${f1(GROUND * (1 - SQUASH))}) scale(1 ${SQUASH})">${s}</g>`;
   }
@@ -831,7 +912,7 @@
     const f = FIGURES[key];
     if (!f) return `<svg viewBox="0 -10 200 160" class="${cls || "fig"} fig-missing"><text x="100" y="75" text-anchor="middle">no drawing</text></svg>`;
     const pose = poseAt(f, t || 0);
-    return `<svg viewBox="${viewBox(key).join(" ")}" class="${cls || "fig"}" data-fig="${key}">${drawFigure(f, pose)}</svg>`;
+    return `<svg viewBox="${viewBox(key).join(" ")}" class="${cls || "fig"}" data-fig="${key}" data-style="${STYLE}">${drawFigure(f, pose, STYLE)}</svg>`;
   }
 
   /** Pose to use for a still thumbnail: the end position shows the movement best. */
@@ -848,7 +929,7 @@
     active.forEach((el) => {
       if (!el.isConnected) { active.delete(el); return; }
       const f = FIGURES[el.dataset.fig];
-      if (f && f.b) el.innerHTML = drawFigure(f, poseAt(f, (now - el._start) / 1000));
+      if (f && f.b) el.innerHTML = drawFigure(f, poseAt(f, (now - el._start) / 1000), el.dataset.style);
     });
     if (active.size) requestAnimationFrame(frame);
     else running = false;
@@ -862,5 +943,5 @@
   }
   function stop(el) { active.delete(el); }
 
-  window.Figures = { viewBox, svg, thumb, animate, stop, keys: () => Object.keys(FIGURES) };
+  window.Figures = { viewBox, svg, thumb, animate, stop, keys: () => Object.keys(FIGURES), setStyle: (k) => { STYLE = DESIGNS[k] ? k : "stick"; }, style: () => STYLE, styles: () => Object.keys(DESIGNS).map((k) => ({ key: k, name: DESIGNS[k].name })) };
 })();

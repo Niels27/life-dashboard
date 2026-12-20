@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Life dashboard</title>
-<meta name="claude:search" content="A personal home dashboard that is kept open all day. It lists scheduled report tasks with their status, last and next run and full reports, has a daily weigh-in form with weight, body fat and body measurement history, charts of running and heart rate from a sports watch, a goal tracker across the top, and a fitness tab with the weekly training plan and animated exercise drawings. Similar to a personal start page or life tracker.">
+<meta name="claude:search" content="A personal home dashboard redesigned with a calm Japanese look: Mount Fuji hero with falling cherry blossoms, an anime-girl character that performs the animated exercise drawings, and a light or dark mode toggle. It lists scheduled report tasks, a daily weigh-in form with health charts, running and heart rate from a sports watch, a fitness tab with the weekly plan, muscle maps and alternatives, finance, inbox and social tabs.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Literata:opsz,wght@7..72,500;7..72,600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Maru+Gothic:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
+
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e7e9ee);--mute:light-dark(#596070,#9aa2b2);
 --line:light-dark(#e4e6eb,#262c37);--panel:light-dark(#f5f6f8,#161b24);--hover:light-dark(#eef1f6,#1c2330);
@@ -19,8 +20,8 @@
 --fig:light-dark(#22313f,#dfe6ee);--fig-far:light-dark(#9aabbb,#6b7b8c);--prop:light-dark(#a3abb4,#6d7782);--prop-fill:light-dark(#d5dade,#39414b);--cable:light-dark(#c98a12,#e0a84a);--obj:light-dark(#c1121f,#ef5a63)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:Literata,Georgia,serif;font-weight:600;line-height:1.1;margin:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Zen Maru Gothic',system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Shippori Mincho',Georgia,serif;font-weight:600;line-height:1.1;margin:0}
 h1{font-size:clamp(28px,4vw,40px)}h2{font-size:22px}h3{font-size:17px}
 a{color:var(--blue)}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -251,7 +252,7 @@ td .btn{min-height:36px;padding:4px 10px;font-size:13px}
 .zoom>.fig-box{cursor:zoom-out}
 .btn.saved{background:transparent;color:var(--ok);border-color:var(--ok);font-weight:600;cursor:default}
 .btn:disabled{cursor:default}
-h3 .stamp{font-size:13px;font-weight:400;color:var(--mute);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+h3 .stamp{font-size:13px;font-weight:400;color:var(--mute);font-family:'Zen Maru Gothic',system-ui,sans-serif}
 .bigfig svg{width:100%;max-width:420px;height:auto;display:block;margin:0 auto}
 .phase{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
 .cols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
@@ -276,7 +277,7 @@ svg .fo-ring{stroke:var(--obj);stroke-width:2.5}svg .fo-fill{fill:var(--obj)}svg
 .t-push{--tc:light-dark(#0b4f8a,#6aa8e8)}.t-pull{--tc:light-dark(#6b4fc4,#a592f0)}.t-legs{--tc:light-dark(#0f7d73,#4cc7b8)}.t-core{--tc:light-dark(#b26b00,#f0b440)}
 .t-strength{--tc:light-dark(#0b4f8a,#6aa8e8)}.t-prehab{--tc:light-dark(#9a4a8a,#d98ac9)}.t-run{--tc:light-dark(#18823a,#4cc46a)}.t-sport{--tc:light-dark(#c2410c,#fb923c)}.t-rest{--tc:var(--grey)}
 .ic{width:18px;height:18px;flex:none}
-h3 .h-sub{font:400 13px Inter,system-ui,sans-serif;color:var(--mute);margin-left:6px}
+h3 .h-sub{font:400 13px 'Zen Maru Gothic',system-ui,sans-serif;color:var(--mute);margin-left:6px}
 .cols3 h3{margin-bottom:10px}
 .plan-items{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .plan-items>li.muted{padding:6px 0}
@@ -313,7 +314,7 @@ h3 .h-sub{font:400 13px Inter,system-ui,sans-serif;color:var(--mute);margin-left
 .run-card{display:grid;gap:14px}.run-card>div{display:grid;gap:3px}.run-card>div+div{border-top:1px solid var(--line);padding-top:12px}
 .rc-k{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
 .rc-goal b{font-size:17px}
-.rc-big{font:600 34px/1.1 "Source Serif 4",Georgia,serif;color:var(--blue)}.rc-big small{font:400 14px Inter,system-ui,sans-serif;color:var(--mute)}
+.rc-big{font:600 34px/1.1 'Shippori Mincho',Georgia,serif;color:var(--blue)}.rc-big small{font:400 14px 'Zen Maru Gothic',system-ui,sans-serif;color:var(--mute)}
 .rc-types{display:grid;gap:8px;margin-top:4px}
 .rc-t{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;font-size:14px}
 .rc-t .pill{font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;color:var(--bg);white-space:nowrap}
@@ -431,14 +432,162 @@ details.how>summary .muted{font-weight:400}
 .tg-pct.none{background:none}
 .tg-pct svg{width:13px;height:13px;stroke-width:2.4}
 @media(max-width:600px){.tg{grid-template-columns:30px minmax(0,1fr) auto;row-gap:2px}.tg-v{grid-column:2;grid-row:2}.tg-n{grid-column:2;grid-row:1}.tg-ic{grid-row:1/span 2}.tg-pct{grid-column:3;grid-row:1/span 2}}
+
+/* ===== redesign: Sumi (ink and indigo), Fuji hero, light and dark ===== */
+:root{--serif:'Shippori Mincho','Yu Mincho','Hiragino Mincho ProN',serif;--sans:'Zen Maru Gothic','Hiragino Maru Gothic ProN','Yu Gothic UI',system-ui,sans-serif;--ease:cubic-bezier(.16,1,.3,1)}
+:root{
+ --bg:light-dark(#f5f2ea,#0e1217);--ink:light-dark(#1b2430,#e9e7e0);--mute:light-dark(#5b6370,#a3aab4);--line:light-dark(#ddd6c5,#2b3540);
+ --panel:light-dark(#fcfaf5,#161c23);--hover:light-dark(#ece7da,#1e262f);
+ --band:light-dark(#fcfaf5,#161c23);--band-ink:var(--ink);--band-mute:var(--mute);
+ --blue:light-dark(#264f73,#82b4df);--blue-wash:light-dark(rgba(38,79,115,.10),rgba(130,180,223,.15));
+ --red:light-dark(#b0301f,#f28a7c);--amber:light-dark(#9c6410,#e6b45c);--ok:light-dark(#37754a,#7bc791);--grey:light-dark(#8a909c,#6c7484);
+ --shu:light-dark(#bf3f28,#f28369);
+ --sky1:light-dark(#e6ecef,#0e1a28);--sky2:light-dark(#f8f4e8,#253b54);--sun:light-dark(#d8553b,#f1ead4);--star:light-dark(0,.85);--cloud:light-dark(#ffffffb8,#9bb8d822);
+ --m3:light-dark(#cbd6dc,#1a2b3c);--m2:light-dark(#6e8fab,#2e4968);--snow:light-dark(#fdfbf5,#cad7e7);--m1:light-dark(#47667f,#16273a);--mist:light-dark(#ffffffaa,#9bb8d81a);
+ --hero-ink:light-dark(#18283a,#edf1f5);--petal:light-dark(#efb4bf,#f0bfca);--branch:light-dark(#4a4540,#8a8176);--torii:light-dark(#c4402a,#e0674f);--wave:light-dark(#e6dfce,#222c36)}
+html.theming *,html.theming *::before,html.theming *::after{transition:background-color .4s,color .4s,border-color .4s,fill .4s,stroke .4s,box-shadow .4s!important}
+body{font-family:var(--sans);-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:var(--serif);font-weight:700;text-wrap:balance}
+h3 .stamp,h3 .h-sub{font-family:var(--sans)}
+.rc-big{font-family:var(--serif)}
+::selection{background:color-mix(in srgb,var(--blue) 28%,transparent)}
+input,select,textarea{border-radius:14px;background:var(--bg)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 18%,transparent)}
+.btn{border-radius:999px;transition:transform .25s var(--ease),border-color .2s,background-color .2s}
+.btn:hover{filter:none;border-color:var(--blue);transform:translateY(-1px)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.cog{width:44px;height:44px}
+main.wrap{padding-top:36px}
+
+/* hero */
+header.hero{position:relative;max-width:1240px;margin:16px auto 0;padding:0;background:none;color:var(--hero-ink);border-radius:30px;overflow:hidden;isolation:isolate;box-shadow:0 1px 2px rgba(20,30,50,.08),0 26px 50px -30px rgba(20,30,50,.45)}
+@media(max-width:1280px){header.hero{margin-left:12px;margin-right:12px}}
+header.hero>svg.art{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+header.hero>canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+header.hero .wrap{padding:20px 26px 26px}
+.brandrow{display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px}
+.brand{display:flex;align-items:center;gap:11px;margin-right:auto;font:700 18px var(--serif);color:var(--hero-ink)}
+.hanko{width:38px;height:38px;border-radius:11px;background:var(--shu);color:#fff;display:grid;place-items:center;font:700 21px/1 var(--serif);transform:rotate(-4deg)}
+html[data-theme=dark] .hanko{color:#15101a}
+@media(prefers-color-scheme:dark){html:not([data-theme=light]) .hanko{color:#15101a}}
+header.hero nav{display:flex;gap:3px;flex-wrap:wrap;padding:4px;border-radius:999px;background:color-mix(in srgb,var(--panel) 78%,transparent)}
+header.hero nav a{color:var(--mute);min-height:40px;padding:0 16px;border-radius:999px;font-weight:500;font-size:14.5px;border:0;transition:background-color .2s,color .2s}
+header.hero nav a:hover{background:var(--hover);color:var(--ink)}
+header.hero nav a[aria-current=page]{background:var(--ink);color:var(--bg)}
+header.hero .ghost{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:50%;width:44px;height:44px;padding:0;display:inline-grid;place-items:center;transition:border-color .2s,transform .25s var(--ease)}
+header.hero .ghost:hover{background:var(--panel);border-color:var(--blue);transform:translateY(-1px)}
+header.hero .ghost[aria-pressed=true]{background:var(--blue-wash)}
+#theme .moon{display:none}html[data-theme=dark] #theme .moon{display:block}html[data-theme=dark] #theme .sun{display:none}
+@media(prefers-color-scheme:dark){html:not([data-theme=light]) #theme .moon{display:block}html:not([data-theme=light]) #theme .sun{display:none}}
+.hello{padding:30px 6px 4px;max-width:560px}
+.hello h1{font-size:clamp(30px,4.6vw,50px);line-height:1.1}
+.hello .date{margin:10px 0 0;font-size:15px;color:var(--hero-ink);opacity:.85}
+.girl{position:absolute;right:max(24px,6%);top:92px;width:min(150px,30%);pointer-events:none;z-index:0}
+header.hero .wrap{position:relative;z-index:1}
+.girl svg{display:block;width:100%;height:auto}
+.girl .fp-floor{display:none}
+@media(max-width:760px){.girl{width:96px;right:10px;top:150px}}
+.strip{margin-top:30px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));max-width:calc(100% - 0px)}
+.chip{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:12px 14px;box-shadow:0 1px 2px rgba(20,30,50,.05),0 12px 22px -16px rgba(20,30,50,.35)}
+button.chip:hover{background:var(--panel);border-color:var(--blue)}
+.chip span{color:var(--mute)}
+.chip.alert{background:color-mix(in srgb,var(--red) 12%,var(--panel));color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,var(--line))}
+.chip.alert span{color:var(--ink)}
+.chip.remind{border-style:dashed}
+.bar{height:7px;background:var(--hover);margin:8px 0 6px}
+.bar i{background:linear-gradient(90deg,color-mix(in srgb,var(--blue) 70%,var(--shu)),var(--blue))}
+.chip .tag{background:var(--hover);color:var(--ink)}
+.chip .tag.off{background:var(--red);color:#fff}
+.bell-pop{border-radius:18px}
+
+/* cards, lists */
+.card{border:1px solid var(--line);border-radius:20px;padding:20px;box-shadow:0 1px 2px rgba(20,30,50,.04),0 14px 28px -22px rgba(20,30,50,.3)}
+.sec-h h2{font-size:21px}
+.task{border-radius:14px}
+.task .name{font-family:var(--sans);font-weight:700}
+.badge.new{background:var(--blue)}
+.pi{border-radius:16px;border:1px solid var(--line)}
+.pi-ic,.tk-ic,.sess-ic{border-radius:11px}
+.ranges button,.tk-older{border-radius:999px}
+.chart .tip,.dialog{border-radius:16px}
+.dialog{border:1px solid var(--line)}
+.h-bar,.plan-bar{border-radius:18px}
+.banner{border-radius:14px}
+.stat .v{font-family:var(--serif)}
+
+/* weekdays: coloured badge with the kanji, from Monday to Sunday */
+.days button .dh b::before,.tick-days .wd::before{display:inline-grid;place-items:center;width:23px;height:23px;margin-right:7px;border-radius:50%;background:var(--dc);color:#fff;font:700 12px/1 var(--serif);vertical-align:1px;letter-spacing:0;text-transform:none}
+.tick-days .wd::before{display:grid;margin:0 auto 3px}
+.d-1 .dh b::before,.d-1 .wd::before{content:"月"}.d-2 .dh b::before,.d-2 .wd::before{content:"火"}.d-3 .dh b::before,.d-3 .wd::before{content:"水"}.d-4 .dh b::before,.d-4 .wd::before{content:"木"}
+.d-5 .dh b::before,.d-5 .wd::before{content:"金";color:#1b2430}.d-6 .dh b::before,.d-6 .wd::before{content:"土"}.d-7 .dh b::before,.d-7 .wd::before{content:"日";color:#1b2430;box-shadow:inset 0 0 0 1px var(--line)}
+.days button,.tick-days button{border-radius:16px}
+.days button.today{box-shadow:inset 0 2px 0 var(--blue)}
+
+/* exercise rows: clean by default, details on expand */
+.ex>.mu{display:none}
+.ex .nm{font-family:var(--sans)}
+.ex>.fig-box{border-radius:16px;width:112px}
+.ed-sw input.ed{border-color:transparent;background:var(--hover);border-radius:10px}
+.ed-sw input.ed:hover{border-color:var(--mute)}
+body:not(.editing) .ex .drag,body:not(.editing) .mk-main{display:none}
+details.how{border-radius:16px;background:var(--bg)}
+details.how>summary{min-height:44px}
+.how-body{gap:18px}
+.how-body h4{display:flex;align-items:center;gap:8px}
+.how-body .mu{justify-content:flex-start;gap:10px}
+.how-body .mi{width:48px}
+.how-body .mi svg{width:44px;height:74px}
+.how-body .mi i{font-size:10px;margin-top:2px}
+.how-body .mi::after{right:auto;left:50%;transform:translateX(-50%);bottom:calc(100% + 6px)}
+.how-body .mus{font-size:13.5px;color:var(--mute);margin:4px 0 0}
+.how-body .do li::marker{color:var(--ok)}
+.how-body .dont li::marker{color:var(--red)}
+.how-body .tipbox{padding:10px 14px;border-radius:12px;background:var(--blue-wash);font-size:14px}
+
+/* per-tab edit menu */
+.vt{display:flex;justify-content:flex-end;margin:-8px 0 14px;position:relative}
+.vt .btn{min-height:40px;padding:0 16px;display:inline-flex;align-items:center;gap:8px;font-size:14px}
+.vt .btn svg{width:17px;height:17px}
+.vt .menu{position:absolute;right:0;top:46px;z-index:20;min-width:230px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:6px;box-shadow:0 18px 40px -16px rgba(0,0,0,.4)}
+.vt .menu[hidden]{display:none}
+.vt .menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:11px 12px;border-radius:10px;min-height:44px;font-size:14.5px}
+.vt .menu button:hover{background:var(--hover)}
+.btn.cog,#edit-meas,#h-edit-btn,.sec-h [data-linkedit],.sec-h [data-bodyedit]{display:none!important}
+
+footer.wave{margin-top:12px}
+footer.wave svg{display:block;width:100%;height:46px}
+footer.wave .w{fill:var(--bg);stroke:var(--wave);stroke-width:1.4}
+footer.wave p{padding:14px 20px 34px;text-align:center;font-size:13px;color:var(--mute);margin:0}
+
 </style>
 </head>
 <body>
-<header>
+<header class="hero">
+  <svg class="art" viewBox="0 0 1440 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+   <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--sky1)"/><stop offset="1" stop-color="var(--sky2)"/></linearGradient>
+    <linearGradient id="mistg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--mist)" stop-opacity="0"/><stop offset=".55" stop-color="var(--mist)"/><stop offset="1" stop-color="var(--mist)" stop-opacity="0"/></linearGradient>
+    <symbol id="blossom" viewBox="-20 -20 40 40"><g><path id="pt" d="M0 0C-8-4-10-14-3.5-18L0-15 3.5-18C10-14 8-4 0 0Z"/><use href="#pt" transform="rotate(72)"/><use href="#pt" transform="rotate(144)"/><use href="#pt" transform="rotate(216)"/><use href="#pt" transform="rotate(288)"/></g><circle r="2.6" fill="var(--shu)" opacity=".8"/></symbol>
+   </defs>
+   <rect width="1440" height="420" fill="url(#sky)"/>
+   <g fill="var(--snow)" style="opacity:var(--star)"><circle cx="560" cy="48" r="1.8"/><circle cx="640" cy="92" r="1.4"/><circle cx="730" cy="36" r="1.6"/><circle cx="1010" cy="40" r="1.5"/><circle cx="1130" cy="96" r="1.8"/><circle cx="1260" cy="58" r="1.4"/><circle cx="420" cy="112" r="1.4"/><circle cx="300" cy="60" r="1.6"/><circle cx="170" cy="120" r="1.3"/><circle cx="900" cy="150" r="1.2"/></g>
+   <circle cx="1090" cy="132" r="58" fill="var(--sun)"/>
+   <g fill="var(--cloud)"><rect x="520" y="86" width="260" height="16" rx="8"/><rect x="580" y="112" width="190" height="14" rx="7"/><rect x="1020" y="206" width="300" height="16" rx="8"/><rect x="1100" y="232" width="200" height="14" rx="7"/><rect x="120" y="190" width="240" height="14" rx="7"/></g>
+   <path d="M0 340C120 296 230 306 340 326 440 286 530 280 630 318 700 338 770 312 840 336L1440 336V420H0Z" fill="var(--m3)"/>
+   <path d="M430 420C570 404 730 262 838 140Q882 106 926 140C1040 262 1210 400 1440 420Z" fill="var(--m2)"/>
+   <path d="M838 140Q882 106 926 140C934 150 940 158 944 168L926 162 912 186 896 162 880 192 864 164 848 188 834 164 820 172C824 158 830 148 838 140Z" fill="var(--snow)"/>
+   <ellipse cx="900" cy="360" rx="560" ry="34" fill="url(#mistg)"/>
+   <path d="M0 386C180 348 360 356 520 376 700 396 900 364 1100 376 1260 386 1360 370 1440 376V420H0Z" fill="var(--m1)"/>
+   <ellipse cx="700" cy="392" rx="700" ry="22" fill="url(#mistg)"/>
+   <g fill="var(--torii)" transform="translate(268 336)"><rect x="4" y="12" width="5" height="46"/><rect x="39" y="12" width="5" height="46"/><path d="M-6 6Q24 14 54 6L52 14Q24 20-4 14Z"/><rect x="6" y="22" width="36" height="4"/></g>
+   <g fill="none" stroke="var(--branch)" stroke-linecap="round"><path d="M1448 18C1380 36 1320 28 1250 64 1210 84 1190 78 1150 104" stroke-width="5"/><path d="M1300 40C1290 70 1270 84 1262 108" stroke-width="3"/><path d="M1210 76C1200 54 1180 44 1150 46" stroke-width="3"/><path d="M1376 32C1380 60 1400 76 1420 82" stroke-width="3"/></g>
+   <g fill="var(--petal)"><use href="#blossom" x="1150" y="100" width="40" height="40" transform="translate(-20 -20)"/><use href="#blossom" x="1262" y="108" width="34" height="34" transform="translate(-17 -17)"/><use href="#blossom" x="1150" y="46" width="30" height="30" transform="translate(-15 -15)"/><use href="#blossom" x="1420" y="82" width="34" height="34" transform="translate(-17 -17)"/><use href="#blossom" x="1250" y="64" width="42" height="42" transform="translate(-21 -21)"/><use href="#blossom" x="1330" y="36" width="30" height="30" transform="translate(-15 -15)"/><use href="#blossom" x="1196" y="78" width="28" height="28" transform="translate(-14 -14)"/><use href="#blossom" x="1388" y="40" width="38" height="38" transform="translate(-19 -19)"/></g>
+  </svg>
+  <canvas id="petals" aria-hidden="true"></canvas>
+  <div id="girl" class="girl" aria-hidden="true"></div>
   <div class="wrap">
-    <div class="top">
-      <h1>Life dashboard</h1>
-      <span class="date" id="today"></span>
+    <div class="brandrow">
+      <span class="brand"><span class="hanko" aria-hidden="true">暮</span>Life dashboard</span>
       <nav aria-label="Views">
         <a href="#overview" data-v="overview">Overview</a>
         <a href="#health" data-v="health">Health</a>
@@ -448,11 +597,13 @@ details.how>summary .muted{font-weight:400}
         <a href="#social" data-v="social">Social</a>
       </nav>
       <div class="bell-wrap">
-        <button class="ghost icon-btn" id="bell" type="button" aria-expanded="false" aria-controls="bell-pop" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="bell-n" id="bell-n" hidden></span></button>
+        <button class="ghost icon-btn" id="bell" type="button" aria-expanded="false" aria-controls="bell-pop" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="bell-n" id="bell-n" hidden></span></button>
         <div class="bell-pop" id="bell-pop" hidden role="region" aria-label="Notifications"></div>
       </div>
       <button class="ghost icon-btn" id="sound" aria-pressed="false" type="button" aria-label="Sound off" title="Sound off"></button>
+      <button class="ghost icon-btn" id="theme" type="button" aria-label="Switch to dark mode" title="Light or dark"><svg class="sun" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.8 6.8 0 0 0 9.7 9.7z"/></svg></button>
     </div>
+    <div class="hello"><h1 id="hello">Life dashboard</h1><p class="date" id="today"></p></div>
     <div class="strip" id="strip" aria-live="polite"><div class="chip"><b>Loading</b><span>Connecting to your data</span></div></div>
   </div>
 </header>
@@ -541,9 +692,11 @@ details.how>summary .muted{font-weight:400}
 
 <div class="overlay" id="ov" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-h" id="dlg"></div></div>
 
+<footer class="wave"><svg aria-hidden="true"><defs><pattern id="sg" width="44" height="22" patternUnits="userSpaceOnUse"><g class="w"><circle cx="0" cy="11" r="22"/><circle cx="44" cy="11" r="22"/><circle cx="0" cy="11" r="15"/><circle cx="44" cy="11" r="15"/><circle cx="0" cy="11" r="8"/><circle cx="44" cy="11" r="8"/><circle cx="22" cy="22" r="22"/><circle cx="22" cy="22" r="15"/><circle cx="22" cy="22" r="8"/></g></pattern></defs><rect width="100%" height="100%" fill="url(#sg)"/></svg></footer>
 <script src="vendor/marked.umd.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/figures.js"></script>
 <script src="app.js"></script>
+<script src="skin.js"></script>
 </body>
 </html>
