@@ -103,7 +103,8 @@ function cronStep(expr, tz, now, dir){
 /* ---------- task state ---------- */
 const RC = 'Claude Code Remote';
 S.trig = {};   // trigger id -> {enabled, cron, next_run_at}, from list_triggers
-const isPaused = t => t.enabled === false || t.paused === true || (t.triggerId && S.trig[t.triggerId]?.enabled === false);
+// The scheduler is leading; the stored copy only counts until it has been read.
+const isPaused = t => { const live = t.triggerId && S.trig[t.triggerId]; return live ? !live.enabled : t.enabled === false || t.paused === true; };
 function runsFor(id){
   const map = new Map();
   for (const r of (S.taskRuns[id] || [])) map.set(r.id, r);
@@ -323,7 +324,7 @@ function renderStrip(){
     chips.push(`<button class="chip${urg ? ' urg-' + urg.lvl : ''}" type="button" data-goal="${esc(g.id)}"><span class="tag${e.off ? ' off' : ''}">${esc(e.tag || '')}</span><b>${icon(goalIcon(g), 'gi')}${esc(head + by)}</b><div class="bar"><i style="width:${Math.round(e.prog*100)}%"></i></div><span>${esc(e.text)}</span>${urg ? `<span class="urg">${icon('warn', 'gi')}${esc(urg.text)}</span>` : ''}</button>`);
   }
   if (S.loaded.goals) chips.push(`<button class="chip" type="button" data-act="add-goal"><b>${icon('target', 'gi')}Add a goal</b><span>Weight, body fat, a measurement, runs or km per week</span></button>`);
-  if (S.loaded.tasks && !bad && S.tasks.length) chips.unshift(`<div class="chip"><b>Tasks fine</b><span>${S.tasks.filter(t => t.enabled !== false).length} scheduled, none failed or missed</span></div>`);
+  if (S.loaded.tasks && !bad && S.tasks.length) chips.unshift(`<div class="chip"><b>Tasks fine</b><span>${S.tasks.filter(t => !isPaused(t)).length} scheduled, none failed or missed</span></div>`);
   $('#strip').innerHTML = chips.join('') || '<div class="chip"><b>Loading</b><span>Connecting to your data</span></div>';
   document.title = (bad + newCount ? `(${bad + newCount}) ` : '') + 'Life dashboard';
 }
@@ -380,7 +381,7 @@ function renderTasks(){
 const usd = v => '$' + (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(2) : v.toFixed(v >= 0.1 ? 2 : 3));
 const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n));
 function runsPerWeek(t){
-  if (!t.cron || t.enabled === false) return 0;
+  if (!t.cron || isPaused(t)) return 0;
   let n = 0, at = Date.now(); const end = at + 28 * DAY;
   for (let k = 0; k < 400; k++) { const nx = cronStep(t.cron, t.tz || TZ, at, 1); if (!nx || nx > end) break; n++; at = nx; }
   return n / 4;
@@ -468,8 +469,25 @@ const ctlErr = e => {
   if (c === 'server_not_connected') return 'Claude Code is not connected in claude.ai Settings, Connectors.';
   return 'It did not work (' + (c || 'error') + (m ? ': ' + m.slice(0, 120) : '') + ').';
 };
+// Copy the scheduler's on/paused state and schedule into the stored tasks. Call only right after a fresh read.
+function syncTasks(){
+  if (!S.db || !S.tasks.length) return;
+  S.unsynced = false;
+  for (const t of S.tasks) {
+    const live = t.triggerId && S.trig[t.triggerId]; if (!live) continue;
+    const upd = {};
+    if ((t.enabled !== false) !== live.enabled || t.paused === true) { upd.enabled = live.enabled; upd.paused = false; }
+    const m = /^CRON_TZ=(\S+) (.+)$/.exec(live.cron || '');
+    if (m && (m[2] !== t.cron || m[1] !== (t.tz || TZ))) { upd.cron = m[2]; upd.tz = m[1]; upd.scheduleText = cronModel(m[2]) ? scheduleLabel(cronModel(m[2])) : m[2]; }
+    if (!Object.keys(upd).length) continue;
+    if (live.enabled) upd.activeSince = new Date().toISOString();
+    S.db.doc('tasks/' + t.id).update(upd).catch(() => {});
+  }
+}
+let trigAt = 0;
 async function loadTriggers(){
   if (!S.mcp) return;
+  trigAt = Date.now();
   try {
     const map = {}; let cursor = null;
     for (let i = 0; i < 4; i++) {
@@ -479,8 +497,9 @@ async function loadTriggers(){
       for (const x of (j.data || [])) map[x.id] = {enabled: x.enabled !== false && !x.ended_reason, cron: x.cron_expression, next: x.next_run_at};
       if (!j.has_more || !j.next_cursor) break; cursor = j.next_cursor;
     }
-    S.trig = map; renderTasks(); renderStrip(); if (S.view === 'task') renderTaskDetail();
-  } catch { /* the page still works from its own data */ }
+    S.trig = map; S.trigErr = false; S.unsynced = true; syncTasks(); renderTasks(); renderStrip(); if (S.view === 'task') renderTaskDetail();
+    if (ctlOpenId) { const t = S.tasks.find(x => x.id === ctlOpenId); if (t) renderTaskCtl(t); }
+  } catch { S.trigErr = true; /* the page still works from its own data */ }
 }
 let ctlOpenId = null;
 function ctlDlg(t){
@@ -495,7 +514,7 @@ function renderTaskCtl(t){
   if (t.local) { el.hidden = false; el.innerHTML = `<span class="small muted">This task runs on your PC only. The dashboard reads its newest report from OneDrive and cannot run, pause or reschedule it.</span>`; return; }
   const can = !!S.mcp && !!S.db && !!t.triggerId, paused = isPaused(t), m = ctlMsg[t.id];
   el.hidden = false;
-  el.innerHTML = `<button type="button" class="btn" data-ctl="run"${can ? '' : ' disabled'}>${ctlArmed === t.id ? 'Confirm: run now' : 'Run now'}</button><button type="button" class="btn" data-ctl="pause"${can ? '' : ' disabled'}>${paused ? 'Resume' : 'Pause'}</button><button type="button" class="btn" data-ctl="schedule"${can ? '' : ' disabled'}>Change schedule</button>${paused ? `<span class="badge st ico" title="Paused" aria-label="Paused">${icon('pause', 'gi')}</span>` : ''}<span class="small ctl-msg ${m?.cls || 'muted'}" role="status">${esc(m?.text || (can ? '' : S.mcp ? 'This task has no scheduled-task id on the dashboard.' : 'Needs the Claude Code connector.'))}</span>`;
+  el.innerHTML = `<button type="button" class="btn" data-ctl="run"${can ? '' : ' disabled'}>${ctlArmed === t.id ? 'Confirm: run now' : 'Run now'}</button><button type="button" class="btn" data-ctl="pause"${can ? '' : ' disabled'}>${paused ? 'Resume' : 'Pause'}</button><button type="button" class="btn" data-ctl="schedule"${can ? '' : ' disabled'}>Change schedule</button>${paused ? `<span class="badge st ico" title="Paused" aria-label="Paused">${icon('pause', 'gi')}</span>` : ''}<span class="small ctl-msg ${m?.cls || 'muted'}" role="status">${esc(m?.text || (can && S.trigErr ? 'Could not read the scheduler. The state shown may be old.' : can ? '' : S.mcp ? 'This task has no scheduled-task id on the dashboard.' : 'Needs the Claude Code connector.'))}</span>`;
 }
 function setCtl(t, text, cls){ ctlMsg[t.id] = {text, cls}; renderTaskCtl(t); }
 async function ctlRun(t, b){
@@ -2492,7 +2511,7 @@ async function start(){
   S.db = db;
   window.LDJa?.init(db, () => { renderBell(); });
   // A task doc with hidden: true is left off the dashboard entirely (list, strip, bell, sounds); its runs stay in the db.
-  sub(db.collection('tasks'), 'tasks', s => { const all = docs(s); S.hiddenTasks = new Set(all.filter(t => t.hidden).map(t => t.id)); S.tasks = all.filter(t => !t.hidden); if (S.mcp && S.tasks.some(t => t.local && !S.local[t.id])) loadLocalTasks(); });
+  sub(db.collection('tasks'), 'tasks', s => { const all = docs(s); S.hiddenTasks = new Set(all.filter(t => t.hidden).map(t => t.id)); S.tasks = all.filter(t => !t.hidden); if (S.unsynced) syncTasks(); if (S.mcp && S.tasks.some(t => t.local && !S.local[t.id])) loadLocalTasks(); });
   sub(db.collection('runs').orderBy('startedAt', 'desc').limit(500), 'runs', s => {
     for (const ch of (s.docChanges ? s.docChanges() : [])) {
       if (ch.type === 'removed') continue;
@@ -2538,7 +2557,11 @@ async function start(){
   sub(db.doc('config/garmin'), 'cfgGarmin', s => { const d = s.exists ? s.data() : {}; S.garminTrigger = typeof d.triggerId === 'string' && /^trig_[A-Za-z0-9]+$/.test(d.triggerId) ? d.triggerId : null; });
   try { S.mcp = await window.claude.use('mcp'); } catch { S.mcp = null; }
   loadOneDrive(false); loadFinance(false); loadTriggers(); loadLocalTasks();
-  setInterval(() => { if (!document.hidden) { loadOneDrive(false); loadFinance(false); loadTriggers(); loadLocalTasks(); } }, 30 * 60000);
+  // Changes made in the Claude app show up when you come back to the page, or within 5 minutes.
+  const freshTriggers = () => { if (!document.hidden && Date.now() - trigAt > 30000) loadTriggers(); };
+  document.addEventListener('visibilitychange', freshTriggers); window.addEventListener('focus', freshTriggers);
+  setInterval(freshTriggers, 5 * 60000);
+  setInterval(() => { if (!document.hidden) { loadOneDrive(false); loadFinance(false); loadLocalTasks(); } }, 30 * 60000);
 }
 setInterval(() => { renderStrip(); renderTasks(); if (S.view === 'task') renderTaskDetail(); }, 60000);
 buildMeasInputs();
