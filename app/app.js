@@ -2418,7 +2418,7 @@ function attentionItems(){
     const k = 'bill:' + u.ym; if (seen[k]) continue;
     out.push({level: 'warn', title: 'Yearly bills ' + (u.current ? 'this month' : 'next month') + ', ' + eur0(u.total), text: u.bills.map(b => b.name.replace(/\s*\([a-z][^)]*\)$/, '') + ' ' + eur0(b.amount)).join(', '), href: '#finance', seenKey: k, sortAt: 0});
   }
-  out.push(...(window.LDJa?.attention() || []));
+  out.push(...(window.LDJa?.attention() || []).filter(i => !i.seenKey || !seen[i.seenKey]));
   return out.sort((a, b) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1) || (b.sortAt || b.at || 0) - (a.sortAt || a.at || 0));
 }
 function renderBell(){
@@ -2447,10 +2447,11 @@ $('#bell-pop').addEventListener('click', e => {
   if (e.target.closest('#bell-read')) {
     const upd = {}; for (const t of S.tasks) { const l = runsFor(t.id)[0]; if (l) upd[t.id] = l.finishedAt || l.startedAt; }
     for (const u of upcomingBills(S.fin)) upd['bill:' + u.ym] = new Date().toISOString();
+    for (const i of attentionItems()) if (i.seenKey) upd[i.seenKey] = new Date().toISOString();
     markSeen(upd); renderTasks(); renderStrip(); renderBell(); return;
   }
   const a = e.target.closest('a');
-  if (a) { if (a.dataset.seen) { markSeen({[a.dataset.seen]: new Date().toISOString()}); renderBell(); } closeBell(); }
+  if (a) { if (a.dataset.seen) { markSeen({[a.dataset.seen]: new Date().toISOString()}); renderBell(); } if (a.getAttribute('href') === location.hash) route(); closeBell(); }
 });
 document.addEventListener('click', closeBell);
 window.addEventListener('resize', closeBell);
