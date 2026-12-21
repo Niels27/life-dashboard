@@ -103,7 +103,8 @@ function cronStep(expr, tz, now, dir){
 /* ---------- task state ---------- */
 const RC = 'Claude Code Remote';
 S.trig = {};   // trigger id -> {enabled, cron, next_run_at}, from list_triggers
-const isPaused = t => t.enabled === false || t.paused === true || (t.triggerId && S.trig[t.triggerId]?.enabled === false);
+// The scheduler is leading; the stored copy only counts until it has been read.
+const isPaused = t => { const live = t.triggerId && S.trig[t.triggerId]; return live ? !live.enabled : t.enabled === false || t.paused === true; };
 function runsFor(id){
   const map = new Map();
   for (const r of (S.taskRuns[id] || [])) map.set(r.id, r);
@@ -323,7 +324,7 @@ function renderStrip(){
     chips.push(`<button class="chip${urg ? ' urg-' + urg.lvl : ''}" type="button" data-goal="${esc(g.id)}"><span class="tag${e.off ? ' off' : ''}">${esc(e.tag || '')}</span><b>${icon(goalIcon(g), 'gi')}${esc(head + by)}</b><div class="bar"><i style="width:${Math.round(e.prog*100)}%"></i></div><span>${esc(e.text)}</span>${urg ? `<span class="urg">${icon('warn', 'gi')}${esc(urg.text)}</span>` : ''}</button>`);
   }
   if (S.loaded.goals) chips.push(`<button class="chip" type="button" data-act="add-goal"><b>${icon('target', 'gi')}Add a goal</b><span>Weight, body fat, a measurement, runs or km per week</span></button>`);
-  if (S.loaded.tasks && !bad && S.tasks.length) chips.unshift(`<div class="chip"><b>Tasks fine</b><span>${S.tasks.filter(t => t.enabled !== false).length} scheduled, none failed or missed</span></div>`);
+  if (S.loaded.tasks && !bad && S.tasks.length) chips.unshift(`<div class="chip"><b>Tasks fine</b><span>${S.tasks.filter(t => !isPaused(t)).length} scheduled, none failed or missed</span></div>`);
   $('#strip').innerHTML = chips.join('') || '<div class="chip"><b>Loading</b><span>Connecting to your data</span></div>';
   document.title = (bad + newCount ? `(${bad + newCount}) ` : '') + 'Life dashboard';
 }
@@ -369,18 +370,18 @@ function renderTasks(){
     const sum = t.local && st.s !== 'ok' ? localHint(t, st) : st.s === 'missed' ? `No report for the run due ${fmtWhen(st.prev)}.` : last ? (last.summary || last.title || '') : (t.note || 'No reports yet');
     const badge = (st.isNew ? '<span class="badge new">New</span>' : '') + stBadge(st);
     const ct = costText(t);
-    return `<li class="trow"><a class="task s-${st.s}" href="#task-${esc(t.id)}"><span class="dot" aria-hidden="true"></span><span><span class="name">${esc(t.name)}</span><span class="where" title="${t.local ? 'Runs on your PC' : 'Runs in the Claude cloud'}" aria-label="${t.local ? 'Runs on your PC' : 'Runs in the Claude cloud'}">${icon(t.local ? 'pc' : 'cloud', 'gi')}</span>${badge}</span><span class="when">${esc(lastTxt)}${lastTxt && nextTxt ? '<br>' : ''}${esc(nextTxt)}</span><span class="sum">${esc(sum)}${ct ? `<span class="cost">${esc(ct)}</span>` : ''}</span></a><button type="button" class="task-cog" data-ctl-open="${esc(t.id)}" aria-label="Run, pause or change the schedule of ${esc(t.name)}" title="Run now, pause, schedule">${icon('pencil', 'gi')}</button></li>`;
+    return `<li class="trow"><a class="task s-${st.s}" href="#task-${esc(t.id)}"><span class="dot" aria-hidden="true"></span><span><span class="name">${esc(t.name)}</span><span class="where" title="${t.local ? 'Runs on your PC' : 'Runs in the Claude cloud'}" aria-label="${t.local ? 'Runs on your PC' : 'Runs in the Claude cloud'}">${icon(t.local ? 'pc' : 'cloud', 'gi')}</span>${badge}</span><span class="when">${esc(lastTxt)}${lastTxt && nextTxt ? '<br>' : ''}${esc(nextTxt)}</span><span class="sum">${esc(sum)}${ct ? `<span class="cost">${esc(ct)}</span>` : ''}</span></a>${t.local ? '' : `<button type="button" class="task-cog" data-ctl-open="${esc(t.id)}" aria-haspopup="true" aria-label="Run, pause or change the schedule of ${esc(t.name)}">${icon('cog', 'gi')}</button>`}</li>`;
   }).join('');
   const live = S.tasks.filter(t => t.activeSince || t.local).length;
   const wk = S.tasks.reduce((s, t) => s + (costOf(t)?.week || 0), 0);
-  $('#tasks-note').textContent = [live < S.tasks.length ? `${live} of ${S.tasks.length} reporting here` : '', wk ? `about ${usd(wk)} a week in total` : ''].filter(Boolean).join(', ');
+  $('#tasks-note').textContent = [S.trigErr ? 'Scheduler not reachable, task state may be out of date' : '', live < S.tasks.length ? `${live} of ${S.tasks.length} reporting here` : '', wk ? `about ${usd(wk)} a week in total` : ''].filter(Boolean).join(', ');
 }
 
 /* ---------- task cost (config/costs, written by the coordinator from session usage) ---------- */
 const usd = v => '$' + (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(2) : v.toFixed(v >= 0.1 ? 2 : 3));
 const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n));
 function runsPerWeek(t){
-  if (!t.cron || t.enabled === false) return 0;
+  if (!t.cron || isPaused(t)) return 0;
   let n = 0, at = Date.now(); const end = at + 28 * DAY;
   for (let k = 0; k < 400; k++) { const nx = cronStep(t.cron, t.tz || TZ, at, 1); if (!nx || nx > end) break; n++; at = nx; }
   return n / 4;
@@ -468,8 +469,26 @@ const ctlErr = e => {
   if (c === 'server_not_connected') return 'Claude Code is not connected in claude.ai Settings, Connectors.';
   return 'It did not work (' + (c || 'error') + (m ? ': ' + m.slice(0, 120) : '') + ').';
 };
+// Copy the scheduler's on/paused state and schedule into the stored tasks. Call only right after a fresh read.
+function syncTasks(){
+  if (!S.db || !S.tasks.length) return;
+  S.unsynced = false;
+  for (const t of S.tasks) {
+    const live = t.triggerId && S.trig[t.triggerId]; if (!live) continue;
+    const upd = {};
+    if ((t.enabled !== false) !== live.enabled || t.paused === true) { upd.enabled = live.enabled; upd.paused = false; }
+    const m = /^CRON_TZ=(\S+) (.+)$/.exec(live.cron || '');
+    if (m && (m[2] !== t.cron || m[1] !== (t.tz || TZ))) { upd.cron = m[2]; upd.tz = m[1]; upd.scheduleText = cronModel(m[2]) ? scheduleLabel(cronModel(m[2])) : m[2]; }
+    if (!Object.keys(upd).length) continue;
+    if (live.enabled) upd.activeSince = new Date().toISOString();
+    S.db.doc('tasks/' + t.id).update(upd).catch(() => {});
+  }
+}
+let trigAt = 0, trigSeq = 0;
 async function loadTriggers(){
   if (!S.mcp) return;
+  trigAt = Date.now();
+  const seq = ++trigSeq;
   try {
     const map = {}; let cursor = null;
     for (let i = 0; i < 4; i++) {
@@ -479,32 +498,56 @@ async function loadTriggers(){
       for (const x of (j.data || [])) map[x.id] = {enabled: x.enabled !== false && !x.ended_reason, cron: x.cron_expression, next: x.next_run_at};
       if (!j.has_more || !j.next_cursor) break; cursor = j.next_cursor;
     }
-    S.trig = map; renderTasks(); renderStrip(); if (S.view === 'task') renderTaskDetail();
-  } catch { /* the page still works from its own data */ }
+    if (seq !== trigSeq) return;   // a newer read is on its way
+    S.trig = map; S.trigErr = false; S.unsynced = true; syncTasks(); renderTasks(); renderStrip(); if (S.view === 'task') renderTaskDetail();
+    if (ctlOpenId) { const t = S.tasks.find(x => x.id === ctlOpenId); if (t) renderTaskCtl(t); }
+  } catch { if (seq === trigSeq) { S.trigErr = true; renderTasks(); } /* the page still works from its own data */ }
 }
-let ctlOpenId = null;
-function ctlDlg(t){
-  ctlOpenId = t.id;
-  const when = t.local ? '' : [t.scheduleText || (cronModel(t.cron) ? scheduleLabel(cronModel(t.cron)) : ''), (() => { const n = t.cron && !isPaused(t) ? cronStep(t.cron, t.tz || TZ, Date.now(), 1) : null; return n ? 'next ' + fmtWhen(n) : ''; })()].filter(Boolean).join(', ');
-  openDialog(`<h2 id="dlg-h">${esc(t.name)}</h2>${when ? `<p class="small muted" style="margin:4px 0 12px">${esc(when)}</p>` : ''}<div id="td-ctl" class="task-ctl" hidden></div><div class="actions"><button class="btn" type="button" id="ctl-close">Close</button></div>`, d => { d.querySelector('#ctl-close').addEventListener('click', () => { ctlOpenId = null; closeDialog(); }); });
-  renderTaskCtl(t);
+let ctlOpenId = null, ctlTimer = null;
+/* The cogwheel menu: opens at the pointer on hover (tap or Enter too) and closes when the pointer leaves. */
+const ctlMenu = document.createElement('div');
+ctlMenu.className = 'task-menu'; ctlMenu.hidden = true; ctlMenu.innerHTML = '<div id="td-ctl" class="task-ctl"></div>';
+document.body.append(ctlMenu);
+function openCtl(id, x, y){
+  const t = S.tasks.find(v => v.id === id); if (!t) return;
+  clearTimeout(ctlTimer);
+  if (ctlOpenId === id && !ctlMenu.hidden) return;
+  ctlOpenId = id; ctlArmed = null; delete ctlMsg[id];
+  ctlMenu.hidden = false; renderTaskCtl(t);
+  const w = ctlMenu.offsetWidth, h = ctlMenu.offsetHeight, vw = document.documentElement.clientWidth;
+  ctlMenu.style.left = Math.max(8, Math.min(x - 14, vw - w - 8)) + 'px';
+  ctlMenu.style.top = Math.max(8, Math.min(y - 10, innerHeight - h - 8)) + 'px';
 }
+function closeCtl(){ clearTimeout(ctlTimer); ctlMenu.hidden = true; ctlArmed = null; }
+const laterCloseCtl = () => { clearTimeout(ctlTimer); ctlTimer = setTimeout(closeCtl, 250); };
+document.addEventListener('pointerover', e => {
+  if (e.pointerType !== 'mouse') return;
+  const o = e.target.closest('[data-ctl-open]');
+  if (o) openCtl(o.dataset.ctlOpen, e.clientX, e.clientY);
+});
+document.addEventListener('pointerout', e => {
+  if (e.pointerType !== 'mouse' || ctlMenu.hidden) return;
+  const inside = n => n?.closest?.('.task-menu, [data-ctl-open]');
+  if (inside(e.target) && !inside(e.relatedTarget)) laterCloseCtl();
+});
+ctlMenu.addEventListener('pointerenter', () => clearTimeout(ctlTimer));
+window.addEventListener('scroll', closeCtl, {passive: true});
+window.addEventListener('hashchange', closeCtl);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCtl(); });
 function renderTaskCtl(t){
   t = S.tasks.find(x => x.id === t.id) || t;
-  const el = $('#td-ctl'); if (!el) return;
-  if (t.local) { el.hidden = false; el.innerHTML = `<span class="small muted">This task runs on your PC only. The dashboard reads its newest report from OneDrive and cannot run, pause or reschedule it.</span>`; return; }
+  const el = $('#td-ctl'); if (!el || ctlOpenId !== t.id) return;
   const can = !!S.mcp && !!S.db && !!t.triggerId, paused = isPaused(t), m = ctlMsg[t.id];
-  el.hidden = false;
-  el.innerHTML = `<button type="button" class="btn" data-ctl="run"${can ? '' : ' disabled'}>${ctlArmed === t.id ? 'Confirm: run now' : 'Run now'}</button><button type="button" class="btn" data-ctl="pause"${can ? '' : ' disabled'}>${paused ? 'Resume' : 'Pause'}</button><button type="button" class="btn" data-ctl="schedule"${can ? '' : ' disabled'}>Change schedule</button>${paused ? `<span class="badge st ico" title="Paused" aria-label="Paused">${icon('pause', 'gi')}</span>` : ''}<span class="small ctl-msg ${m?.cls || 'muted'}" role="status">${esc(m?.text || (can ? '' : S.mcp ? 'This task has no scheduled-task id on the dashboard.' : 'Needs the Claude Code connector.'))}</span>`;
+  el.innerHTML = `<button type="button" class="btn" data-ctl="run"${can ? '' : ' disabled'}>${ctlArmed === t.id ? 'Confirm: run now' : 'Run now'}</button><button type="button" class="btn" data-ctl="pause"${can ? '' : ' disabled'}>${paused ? 'Resume' : 'Pause'}</button><button type="button" class="btn" data-ctl="schedule"${can ? '' : ' disabled'}>Change schedule</button><span class="small ctl-msg ${m?.cls || 'muted'}" role="status">${esc(m?.text || (can && S.trigErr ? 'Could not read the scheduler. The state shown may be old.' : can ? '' : S.mcp ? 'This task has no scheduled-task id on the dashboard.' : 'Needs the Claude Code connector.'))}</span>`;
 }
 function setCtl(t, text, cls){ ctlMsg[t.id] = {text, cls}; renderTaskCtl(t); }
 async function ctlRun(t, b){
   if (ctlArmed !== t.id) {
-    ctlArmed = t.id; setCtl(t, 'A run uses tokens like any other run. Press again to confirm.', 'muted');
+    ctlArmed = t.id; renderTaskCtl(t);
     setTimeout(() => { if (ctlArmed === t.id) { ctlArmed = null; renderTaskCtl(t); } }, 6000); return;
   }
   ctlArmed = null; setCtl(t, 'Starting', 'muted'); const bb = $('#td-ctl [data-ctl=run]'); if (bb) bb.disabled = true;
-  try { await S.mcp.callTool(RC, 'fire_trigger', {trigger_id: t.triggerId}); setCtl(t, 'Started at ' + fmtTime(Date.now()) + '. The report appears here when the run finishes.', 'ok'); }
+  try { await S.mcp.callTool(RC, 'fire_trigger', {trigger_id: t.triggerId}); setCtl(t, 'Started at ' + fmtTime(Date.now()), 'ok'); loadTriggers(); }
   catch (e) { setCtl(t, ctlErr(e), 'err'); }
 }
 async function ctlPause(t){
@@ -514,7 +557,7 @@ async function ctlPause(t){
     await S.mcp.callTool(RC, 'update_trigger', {trigger_id: t.triggerId, enabled: !pause});
     await S.db.doc('tasks/' + t.id).update(pause ? {enabled: false} : {enabled: true, activeSince: new Date().toISOString()});
     S.trig[t.triggerId] = {...(S.trig[t.triggerId] || {}), enabled: !pause};
-    setCtl(t, pause ? 'Paused. It will not run until you resume it.' : 'Resumed. Next run ' + (cronStep(t.cron, t.tz || TZ, Date.now(), 1) ? fmtWhen(cronStep(t.cron, t.tz || TZ, Date.now(), 1)) : 'as scheduled') + '.', 'ok');
+    setCtl(t, pause ? 'Paused' : 'Resumed', 'ok');
     loadTriggers();
   } catch (e) { setCtl(t, ctlErr(e), 'err'); }
 }
@@ -547,24 +590,25 @@ function scheduleDialog(t){
       p.className = 'small'; p.textContent = scheduleLabel(m) + '. Next: ' + (runs.join(', ') || 'none') + '.';
     };
     d.addEventListener('input', sync); d.addEventListener('change', sync); sync();
-    d.querySelector('#sc-cancel').addEventListener('click', () => ctlDlg(t));
+    d.querySelector('#sc-cancel').addEventListener('click', () => closeDialog());
     d.querySelector('#sc-save').addEventListener('click', async () => {
       const m = read(), msg = d.querySelector('#sc-msg'); if (m.error) { msg.className = 'msg err'; msg.textContent = m.error; return; }
       const cr = buildCron(m); msg.className = 'msg'; msg.textContent = 'Saving'; d.querySelector('#sc-save').disabled = true;
       try {
         await S.mcp.callTool(RC, 'update_trigger', {trigger_id: t.triggerId, cron_expression: `CRON_TZ=${CRON_TZ} ${cr}`});
         await S.db.doc('tasks/' + t.id).update({cron: cr, tz: CRON_TZ, scheduleText: scheduleLabel(m), activeSince: new Date().toISOString()});
-        setCtl(t, 'Schedule changed to ' + scheduleLabel(m) + '.', 'ok'); ctlDlg(S.tasks.find(x => x.id === t.id) || t); loadTriggers();
+        closeDialog(); loadTriggers();
       } catch (e) { d.querySelector('#sc-save').disabled = false; msg.className = 'msg err'; msg.textContent = ctlErr(e); }
     });
   });
 }
 document.addEventListener('click', e => {
   const o = e.target.closest('[data-ctl-open]');
-  if (o) { const t = S.tasks.find(x => x.id === o.dataset.ctlOpen); if (t) ctlDlg(t); return; }
+  if (o) { const r = o.getBoundingClientRect(); openCtl(o.dataset.ctlOpen, e.clientX || r.left, e.clientY || r.top); return; }
+  if (!e.target.closest('.task-menu')) { closeCtl(); return; }
   const b = e.target.closest('#td-ctl button[data-ctl]'); if (!b || b.disabled) return;
   const t = S.tasks.find(x => x.id === ctlOpenId); if (!t) return;
-  if (b.dataset.ctl === 'run') ctlRun(t, b); else if (b.dataset.ctl === 'pause') ctlPause(t); else scheduleDialog(t);
+  if (b.dataset.ctl === 'run') ctlRun(t, b); else if (b.dataset.ctl === 'pause') ctlPause(t); else { closeCtl(); scheduleDialog(t); }
 });
 
 /* ---------- task detail ---------- */
@@ -1102,6 +1146,8 @@ const IC = {
   warn: '<path d="M12 4 3 19.5h18z"/><path d="M12 10v4.5M12 17v.3"/>',
   cloud: '<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17.3 8.7 4.6 4.6 0 0 1 17 18z"/>',
   pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  cog: '<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>',
+  eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   strength: '<path d="M6.5 7v10M3.5 9.5v5M17.5 7v10M20.5 9.5v5M6.5 12h11"/>',
   push: '<circle cx="12.6" cy="5.4" r="1.9"/><path d="M4.5 20.5l3.6-6.3 3.4-4.4M11.5 9.8l7.6.6M20.6 4.5v15"/><path d="M8.1 14.2l3.2 1.2 1.4 5"/>',
@@ -2406,28 +2452,28 @@ function attentionItems(){
   const out = [];
   for (const t of S.tasks) {
     const st = taskState(t), last = st.last, at = last ? Date.parse(last.finishedAt || last.startedAt) : st.prev;
-    if (st.s === 'error' || st.s === 'missed') out.push({level: 'bad', title: t.name + (st.s === 'missed' ? ': run missed' : ': failed'), text: st.s === 'missed' ? st.label : (last?.error || last?.summary || ''), href: taskHref(t.id), at: st.s === 'missed' ? null : at, sortAt: at});
+    if (st.s === 'error' || st.s === 'missed') out.push({level: 'bad', title: t.name + (st.s === 'missed' ? ': run missed' : ': failed'), text: st.s === 'missed' ? st.label : (last?.error || last?.summary || ''), href: taskHref(t.id), at: st.s === 'missed' ? null : at, sortAt: at, seenKey: st.s === 'missed' ? `miss:${t.id}:${st.prev}` : `err:${t.id}:${last.id}`});
     const its = runItems(last);
-    for (const x of its) if (!S.done[itemKey(t.id, x.id)]) out.push({level: 'warn', title: x.title, text: [t.name, dueText(x.due)].filter(Boolean).join(', '), href: taskHref(t.id), doneTask: t.id, doneId: x.id, sortAt: 1});
+    for (const x of its) if (!S.done[itemKey(t.id, x.id)]) out.push({level: 'warn', title: x.title, text: [t.name, dueText(x.due)].filter(Boolean).join(', '), href: taskHref(t.id), sortAt: 1, seenKey: 'todo:' + itemKey(t.id, x.id)});
     if (!last || !st.isNew) continue;
     const extra = Array.isArray(last.attention) ? last.attention.filter(a => a && typeof a.text === 'string').slice(0, 5) : [];
-    if (extra.length) for (const a of extra) out.push({level: 'warn', title: t.name, text: a.text, href: isHttps(a.url) ? a.url : taskHref(t.id), ext: isHttps(a.url), at});
-    else if (!its.length && ATTN_TASKS.has(t.id) && (last.status === 'ok' || last.status === 'warning')) out.push({level: 'new', title: t.name, text: last.summary || last.title || 'New report', href: taskHref(t.id), at});
+    if (extra.length) for (const [n, a] of extra.entries()) out.push({seenKey: `att:${t.id}:${last.id}:${n}`, level: 'warn', title: t.name, text: a.text, href: isHttps(a.url) ? a.url : taskHref(t.id), ext: isHttps(a.url), at});
+    else if (!its.length && ATTN_TASKS.has(t.id) && (last.status === 'ok' || last.status === 'warning')) out.push({seenKey: `new:${t.id}:${last.id}`, level: 'new', title: t.name, text: last.summary || last.title || 'New report', href: taskHref(t.id), at});
   }
   for (const u of upcomingBills(S.fin)) {
-    const k = 'bill:' + u.ym; if (seen[k]) continue;
+    const k = 'bill:' + u.ym;
     out.push({level: 'warn', title: 'Yearly bills ' + (u.current ? 'this month' : 'next month') + ', ' + eur0(u.total), text: u.bills.map(b => b.name.replace(/\s*\([a-z][^)]*\)$/, '') + ' ' + eur0(b.amount)).join(', '), href: '#finance', seenKey: k, sortAt: 0});
   }
   out.push(...(window.LDJa?.attention() || []));
-  return out.sort((a, b) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1) || (b.sortAt || b.at || 0) - (a.sortAt || a.at || 0));
+  return out.filter(i => !i.seenKey || !seen[i.seenKey]).sort((a, b) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1) || (b.sortAt || b.at || 0) - (a.sortAt || a.at || 0));
 }
 function renderBell(){
   const items = (S.loaded.tasks && S.loaded.runs) || S.loaded.failed ? attentionItems() : [];
   const n = $('#bell-n'); n.hidden = !items.length; n.textContent = items.length > 9 ? '9+' : String(items.length);
   $('#bell').setAttribute('aria-label', items.length ? `Notifications, ${items.length} need attention` : 'Notifications, nothing needs attention');
   const pop = $('#bell-pop'); if (pop.hidden) return;
-  pop.innerHTML = `<div class="bp-h"><b>Needs attention</b>${items.some(i => i.level !== 'bad') ? '<button type="button" class="linkish" id="bell-read">Mark all read</button>' : ''}</div>`
-    + (items.length ? `<ul>${items.map(i => `<li><a href="${esc(i.href)}"${i.seenKey ? ` data-seen="${esc(i.seenKey)}"` : ''}${i.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}><span class="dot ${i.level === 'bad' ? 's-error' : i.level === 'warn' ? 's-warn' : 's-ok'}"></span><span><span class="bt">${esc(i.title)}</span><span class="bs" style="display:block">${esc(i.text)}</span>${i.at ? `<span class="bs">${esc(fmtWhen(i.at))}</span>` : ''}</span></a>${i.doneId ? `<button type="button" class="btn" data-item="${esc(i.doneId)}" data-task="${esc(i.doneTask)}">Got it</button>` : ''}</li>`).join('')}</ul>` : '<div class="empty">Nothing needs your attention.</div>');
+  pop.innerHTML = `<div class="bp-h"><b>Needs attention</b>${items.length ? '<button type="button" class="linkish" id="bell-read">Mark all read</button>' : ''}</div>`
+    + (items.length ? `<ul>${items.map(i => `<li><a href="${esc(i.href)}"${i.seenKey ? ` data-seen="${esc(i.seenKey)}"` : ''}${i.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}><span class="dot ${i.level === 'bad' ? 's-error' : i.level === 'warn' ? 's-warn' : 's-ok'}"></span><span><span class="bt">${esc(i.title)}</span><span class="bs" style="display:block">${esc(i.text)}</span>${i.at ? `<span class="bs">${esc(fmtWhen(i.at))}</span>` : ''}</span></a>${i.seenKey ? `<button type="button" class="bell-eye" data-eye="${esc(i.seenKey)}" aria-label="Mark read: ${esc(i.title)}" title="Mark read">${icon('eye', 'gi')}</button>` : ''}</li>`).join('')}</ul>` : '<div class="empty">Nothing needs your attention.</div>');
 }
 function closeBell(){ const p = $('#bell-pop'); if (!p.hidden) { p.hidden = true; $('#bell').setAttribute('aria-expanded', 'false'); } }
 $('#bell').addEventListener('click', e => {
@@ -2443,14 +2489,16 @@ $('#bell').addEventListener('click', e => {
 });
 $('#bell-pop').addEventListener('click', e => {
   e.stopPropagation();
-  if (e.target.closest('button[data-item]')) { itemClick(e); return; }
+  const eye = e.target.closest('button[data-eye]');
+  if (eye) { markSeen({[eye.dataset.eye]: new Date().toISOString()}); renderBell(); return; }
   if (e.target.closest('#bell-read')) {
     const upd = {}; for (const t of S.tasks) { const l = runsFor(t.id)[0]; if (l) upd[t.id] = l.finishedAt || l.startedAt; }
     for (const u of upcomingBills(S.fin)) upd['bill:' + u.ym] = new Date().toISOString();
+    for (const i of attentionItems()) if (i.seenKey) upd[i.seenKey] = new Date().toISOString();
     markSeen(upd); renderTasks(); renderStrip(); renderBell(); return;
   }
   const a = e.target.closest('a');
-  if (a) { if (a.dataset.seen) { markSeen({[a.dataset.seen]: new Date().toISOString()}); renderBell(); } closeBell(); }
+  if (a) { if (a.dataset.seen) { markSeen({[a.dataset.seen]: new Date().toISOString()}); renderBell(); } if (a.getAttribute('href') === location.hash) route(); closeBell(); }
 });
 document.addEventListener('click', closeBell);
 window.addEventListener('resize', closeBell);
@@ -2491,7 +2539,7 @@ async function start(){
   S.db = db;
   window.LDJa?.init(db, () => { renderBell(); });
   // A task doc with hidden: true is left off the dashboard entirely (list, strip, bell, sounds); its runs stay in the db.
-  sub(db.collection('tasks'), 'tasks', s => { const all = docs(s); S.hiddenTasks = new Set(all.filter(t => t.hidden).map(t => t.id)); S.tasks = all.filter(t => !t.hidden); if (S.mcp && S.tasks.some(t => t.local && !S.local[t.id])) loadLocalTasks(); });
+  sub(db.collection('tasks'), 'tasks', s => { const all = docs(s); S.hiddenTasks = new Set(all.filter(t => t.hidden).map(t => t.id)); S.tasks = all.filter(t => !t.hidden); if (S.unsynced) syncTasks(); if (S.mcp && S.tasks.some(t => t.local && !S.local[t.id])) loadLocalTasks(); });
   sub(db.collection('runs').orderBy('startedAt', 'desc').limit(500), 'runs', s => {
     for (const ch of (s.docChanges ? s.docChanges() : [])) {
       if (ch.type === 'removed') continue;
@@ -2537,7 +2585,12 @@ async function start(){
   sub(db.doc('config/garmin'), 'cfgGarmin', s => { const d = s.exists ? s.data() : {}; S.garminTrigger = typeof d.triggerId === 'string' && /^trig_[A-Za-z0-9]+$/.test(d.triggerId) ? d.triggerId : null; });
   try { S.mcp = await window.claude.use('mcp'); } catch { S.mcp = null; }
   loadOneDrive(false); loadFinance(false); loadTriggers(); loadLocalTasks();
-  setInterval(() => { if (!document.hidden) { loadOneDrive(false); loadFinance(false); loadTriggers(); loadLocalTasks(); } }, 30 * 60000);
+  // Changes made in the Claude app show up when you come back to the page, or within 5 minutes.
+  const freshTriggers = () => { if (!document.hidden && Date.now() - trigAt > 30000) loadTriggers(); };
+  setInterval(freshTriggers, 60000);
+  document.addEventListener('visibilitychange', freshTriggers); window.addEventListener('focus', freshTriggers);
+  setInterval(freshTriggers, 5 * 60000);
+  setInterval(() => { if (!document.hidden) { loadOneDrive(false); loadFinance(false); loadLocalTasks(); } }, 30 * 60000);
 }
 setInterval(() => { renderStrip(); renderTasks(); if (S.view === 'task') renderTaskDetail(); }, 60000);
 buildMeasInputs();
