@@ -116,8 +116,13 @@ function resample(pts, n){
   return out;
 }
 const meanDist = (a, b) => a.reduce((s, p, i) => s + Math.hypot(p.x - b[i].x, p.y - b[i].y), 0) / a.length;
-const SNAP = 15;
-const quality = d => Math.min(1, Math.max(.1, 1 - (d - 4) / 14));
+const SNAP = 13;
+/* Shape distance: how far each point is from the nearest point of the other stroke, both ways. Comparing point i with point i
+   punished correct strokes drawn with a wobble or an uneven length. Direction is checked separately. Units are the 109-wide box. */
+const nearDist = (a, b) => a.reduce((s, p) => s + Math.min(...b.map(q => Math.hypot(p.x - q.x, p.y - q.y))), 0) / a.length;
+const shapeDist = (u, r) => (nearDist(u, r) + nearDist(r, u)) / 2;
+const rightWay = (u, r) => meanDist(u, r) <= meanDist(u.slice().reverse(), r);
+const quality = d => Math.min(1, Math.max(.6, 1 - (d - 4) / 20));
 
 /* Canvas cannot read colour tokens such as light-dark(...): resolve a CSS variable to a plain rgb colour (cached for half a second so a theme switch is picked up). */
 let colCache = {}, colAt = 0;
@@ -151,7 +156,7 @@ function drawer(host, k, onScore){
   function result(){
     const got = st.strokes.length, tot = refs.length;
     const mean = st.strokes.reduce((s, x) => s + x.q, 0) / tot;
-    const score = Math.max(0, Math.round(mean * 100 - 4 * st.misses));
+    const score = Math.max(0, Math.round(mean * 100 - Math.min(10, 2 * st.misses)));
     const ok = got === tot && score >= pass();
     res.innerHTML = got < tot ? `<span class="muted">${got} of ${tot} strokes. ${st.msg || ''}</span>`
       : `<b class="${ok ? 'ja-ok' : 'ja-bad'}">${score}% accuracy</b> ${ok ? 'Passed.' : `Below ${pass()}%. Clear and try again.`}`;
@@ -164,11 +169,11 @@ function drawer(host, k, onScore){
     if (raw.length < 5 || meanDist(resample(raw, 2), [raw[0], raw[0]]) < 3) { paint(); return; }
     const u = resample(raw, SAMPLES), used = new Set(st.strokes.map(s => s.idx));
     let best = -1, bd = 1e9;
-    refs.forEach((r, i) => { if (used.has(i)) return; const d = meanDist(u, r); if (d < bd) { bd = d; best = i; } });
+    refs.forEach((r, i) => { if (used.has(i)) return; if (!rightWay(u, r)) return; const d = shapeDist(u, r); if (d < bd) { bd = d; best = i; } });
     if (best >= 0 && bd <= SNAP) {
       const next = refs.findIndex((_, i) => !used.has(i));
       let q = quality(bd); st.msg = '';
-      if (best !== next) { q *= .85; st.msg = 'Check the stroke order.'; }
+      if (best !== next) { q *= .95; st.msg = 'Check the stroke order.'; }
       const t0 = performance.now();
       const step = now => {
         const f = Math.min(1, (now - t0) / 220);
@@ -586,7 +591,7 @@ function init(db, rerender){
   const first = new Set();
   const ready = k => { first.add(k); if (first.size >= 3) J.loaded = true; };
   db.collection('ja_lessons').onSnapshot(s => { J.lessons = s.docs.map(d => ({...d.data(), day: +d.data().day || +d.id})).filter(l => l.kana); ready('l'); J.rerender(true); }, () => { ready('l'); J.rerender(true); });
-  db.doc('ja_state/progress').onSnapshot(s => { if (J.saving) return; const d = s.exists ? s.data() : {}; J.prog = {passPct: 70, ...d, days: d.days || {}, weekly: d.weekly || {}, big: d.big || {}}; ready('p'); J.rerender(true); }, () => { ready('p'); J.rerender(true); });
+  db.doc('ja_state/progress').onSnapshot(s => { if (J.saving) return; const d = s.exists ? JSON.parse(JSON.stringify(s.data())) : {}; /* a copy: snapshot data is read-only */ J.prog = {passPct: 70, ...d, days: d.days || {}, weekly: d.weekly || {}, big: d.big || {}}; ready('p'); J.rerender(true); }, () => { ready('p'); J.rerender(true); });
   db.collection('ja_mnemonics').onSnapshot(s => { J.mn = {}; s.docs.forEach(d => { J.mn[d.id] = d.data(); }); ready('m'); J.rerender(true); }, () => { ready('m'); J.rerender(true); });
 }
 document.addEventListener('click', onClick);
